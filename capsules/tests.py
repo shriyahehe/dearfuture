@@ -1,0 +1,37 @@
+from datetime import timedelta
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+from .models import Capsule, Memory
+
+class CapsuleAccessTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="owner", password="Strong-pass-123")
+        self.other = User.objects.create_user(username="other", password="Strong-pass-123")
+        self.capsule = Capsule.objects.create(owner=self.user, title="Future me", opens_at=timezone.now()+timedelta(days=2), status=Capsule.Status.SEALED)
+        self.memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.LETTER, body="A private note")
+
+    def test_capsule_is_owner_scoped(self):
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_sealed_memory_content_is_not_rendered(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "A private note")
+
+    def test_sealed_capsule_cannot_be_changed_by_memory_delete(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("memory_delete", args=[self.capsule.pk, self.memory.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Memory.objects.filter(pk=self.memory.pk).exists())
+
+    def test_unlocked_capsule_reveals_memory(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, "A private note")
