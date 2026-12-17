@@ -76,3 +76,20 @@
 .shell:has(> .landing){width:100%;max-width:none;padding:58px 0 100px;min-height:0}
 @media(max-width:900px){.shell:has(> .landing){padding:58px 0 100px}}
 @media(max-width:650px){.shell:has(> .landing){padding:34px 0 100px}}
+
+
+/* Interactive hero envelope */
+.envelope-hero{cursor:pointer;touch-action:manipulation;transition:filter .25s}
+.envelope-hero:focus-visible{outline:3px solid var(--lemon);outline-offset:9px}
+.envelope-hero .letter{transition:top .75s cubic-bezier(.2,.8,.2,1),transform .75s cubic-bezier(.2,.8,.2,1),box-shadow .75s;transform:translateY(0) rotate(0)}
+.envelope-hero:before{transform-origin:50% 0;transition:transform .7s cubic-bezier(.2,.75,.25,1),z-index 0s .35s;backface-visibility:visible}
+.envelope-hero .wax{transition:opacity .25s,transform .45s}
+.envelope-hero:hover{filter:brightness(1.035)}
+.envelope-hero.is-open{overflow:visible;z-index:7}
+.envelope-hero.is-open:before{transform:rotateX(180deg);z-index:7;transition:transform .7s cubic-bezier(.2,.75,.25,1),z-index 0s}
+.envelope-hero.is-open .letter{top:-112px;z-index:8;transform:translateY(-8px) rotate(1deg);box-shadow:0 18px 38px #0a071c55}
+.envelope-hero.is-open .wax{opacity:0;transform:translate(-50%,-50%) scale(.35)}
+.envelope-hero:after{transition:filter .3s}
+.envelope-hero.is-open:after{filter:brightness(.92)}
+@media(max-width:650px){.envelope-hero.is-open .letter{top:-104px}}
+@media(prefers-reduced-motion:reduce){.envelope-hero,.envelope-hero:before,.envelope-hero .letter,.envelope-hero .wax{transition:none!important}}
