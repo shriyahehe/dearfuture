@@ -21,8 +21,28 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+
   const landing = document.querySelector('[data-landing]');
-  if (!landing || reduceMotion) return;
+  if (!landing) return;
+
+  // The hero letter is a keyboard-accessible, reversible interaction.
+  const envelope = landing.querySelector('.envelope-hero');
+  if (envelope) {
+    const toggleEnvelope = () => {
+      const isOpen = envelope.classList.toggle('is-open');
+      envelope.setAttribute('aria-expanded', String(isOpen));
+      envelope.setAttribute('aria-label', isOpen ? 'Close the letter' : 'Open the letter');
+    };
+    envelope.addEventListener('click', toggleEnvelope);
+    envelope.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggleEnvelope();
+      }
+    });
+  }
+
+  if (reduceMotion) return;
 
   // Native reveal animations remain available even if GSAP/CDNs fail.
   landing.querySelectorAll('.manifesto-top, .ritual-card, .future-art, .future-copy > *, .closing-section > *:not(.closing-envelope)').forEach(node => {
