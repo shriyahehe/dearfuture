@@ -29,6 +29,19 @@ class CapsuleAccessTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Memory.objects.filter(pk=self.memory.pk).exists())
 
+
+    def test_unlocked_capsule_renders_photo_and_audio_previews(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.PHOTO, title="A saved moment", file="owner/1/photo.jpg")
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.AUDIO, title="A voice note", file="owner/1/audio.mp3")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, '<img class="memory-photo"', html=False)
+        self.assertContains(response, '<audio class="memory-audio" controls', html=False)
+        self.assertContains(response, "A saved moment")
+        self.assertContains(response, "A voice note")
+
     def test_unlocked_capsule_reveals_memory(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
         self.capsule.save(update_fields=["opens_at"])
