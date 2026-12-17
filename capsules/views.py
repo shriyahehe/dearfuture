@@ -1,0 +1,152 @@
+import mimetypes
+from pathlib import Path
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
+from django.http import FileResponse, Http404, HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
+from .models import Capsule, Memory
+
+def home(request):
+    return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
+
+def signup(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    form = SignUpForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = form.save()
+        login(request, user)
+        return redirect("dashboard")
+    return render(request, "registration/signup.html", {"form": form})
+
+def owned(request, pk):
+    return get_object_or_404(Capsule, pk=pk, owner=request.user)
+
+@login_required
+def dashboard(request):
+    capsules = Capsule.objects.filter(owner=request.user).prefetch_related("memories")
+    context = {"capsules": capsules, "total_count": capsules.count(), "sealed_count": capsules.filter(status=Capsule.Status.SEALED).count(), "draft_count": capsules.filter(status=Capsule.Status.DRAFT).count(), "ready_count": sum(1 for c in capsules if c.is_open)}
+    return render(request, "capsules/dashboard.html", context)
+
+@login_required
+def archive(request):
+    capsules = Capsule.objects.filter(owner=request.user, status=Capsule.Status.SEALED).prefetch_related("memories")
+    return render(request, "capsules/archive.html", {"capsules": capsules})
+
+@login_required
+def memory_universe(request):
+    memories = Memory.objects.filter(capsule__owner=request.user).select_related("capsule").order_by("-created_at")
+    visible = [m for m in memories if m.capsule.status == Capsule.Status.DRAFT or m.capsule.is_open]
+    return render(request, "capsules/universe.html", {"memories": visible})
+
+@login_required
+def settings_view(request):
+    form = ProfileForm(request.POST or None, instance=request.user)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Your profile has been updated.")
+        return redirect("settings")
+    return render(request, "capsules/settings.html", {"form": form})
+
+@login_required
+def capsule_create(request):
+    form = CapsuleForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        obj = form.save(commit=False)
+        obj.owner = request.user
+        obj.save()
+        messages.success(request, "Capsule created. Add the things you want your future self to find.")
+        return redirect("capsule_detail", pk=obj.pk)
+    return render(request, "capsules/capsule_form.html", {"form": form})
+
+@login_required
+def capsule_detail(request, pk):
+    c = owned(request, pk)
+    unlocked = c.is_open
+    memories = c.memories.all() if c.status == Capsule.Status.DRAFT or unlocked else []
+    return render(request, "capsules/detail.html", {"capsule": c, "memories": memories, "unlocked": unlocked, "can_edit": c.status == Capsule.Status.DRAFT})
+
+@login_required
+def memory_create(request, pk):
+    c = owned(request, pk)
+    if c.status != Capsule.Status.DRAFT:
+        messages.error(request, "This capsule is sealed and cannot be edited.")
+        return redirect("capsule_detail", pk=pk)
+    form = MemoryForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        memory = form.save(commit=False)
+        memory.capsule = c
+        memory.save()
+        messages.success(request, "Memory tucked safely inside.")
+        return redirect("capsule_detail", pk=pk)
+    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
+
+@login_required
+def memory_delete(request, pk, memory_pk):
+    capsule = get_object_or_404(Capsule, pk=pk, owner=request.user)
+    memory = get_object_or_404(Memory, pk=memory_pk, capsule=capsule)
+    if request.method != "POST":
+        return HttpResponseForbidden("POST required")
+    if capsule.status != Capsule.Status.DRAFT:
+        messages.error(request, "Memories cannot be removed from a sealed capsule.")
+    else:
+        if memory.file:
+            memory.file.delete(save=False)
+        memory.delete()
+        messages.success(request, "Memory removed.")
+    return redirect("capsule_detail", pk=capsule.pk)
+
+@login_required
+def capsule_delete(request, pk):
+    capsule = owned(request, pk)
+    if request.method != "POST":
+        return HttpResponseForbidden("POST required")
+    if capsule.status != Capsule.Status.DRAFT:
+        messages.error(request, "Sealed capsules are permanent. They cannot be deleted.")
+    else:
+        for memory in capsule.memories.all():
+            if memory.file:
+                memory.file.delete(save=False)
+        capsule.delete()
+        messages.success(request, "Draft capsule deleted.")
+        return redirect("dashboard")
+    return redirect("capsule_detail", pk=pk)
+
+@login_required
+def capsule_seal(request, pk):
+    capsule = owned(request, pk)
+    if request.method != "POST":
+        return HttpResponseForbidden("POST required")
+    if capsule.status != Capsule.Status.DRAFT:
+        messages.info(request, "Already sealed.")
+    elif not capsule.memories.exists():
+        messages.error(request, "Add at least one memory before sealing.")
+    elif capsule.opens_at <= timezone.now():
+        messages.error(request, "Choose a future opening date.")
+    else:
+        capsule.status = Capsule.Status.SEALED
+        capsule.sealed_at = timezone.now()
+        capsule.save(update_fields=["status", "sealed_at"])
+        messages.success(request, "Sealed. The contents stay closed until your chosen date.")
+    return redirect("capsule_detail", pk=pk)
+
+@login_required
+def memory_file(request, pk):
+    memory = get_object_or_404(Memory.objects.select_related("capsule"), pk=pk, capsule__owner=request.user)
+    if memory.capsule.status != Capsule.Status.DRAFT and not memory.capsule.is_open:
+        raise Http404("Still sealed.")
+    if not memory.file:
+        raise Http404()
+    path = Path(memory.file.path).resolve()
+    root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
+    if root not in path.parents or not path.exists():
+        raise Http404()
+    response = FileResponse(path.open("rb"), content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+    response["Content-Disposition"] = f'inline; filename="{path.name}"'
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
