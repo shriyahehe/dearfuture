@@ -22,46 +22,36 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const landing = document.querySelector('[data-landing]');
-  if (!landing || reduceMotion || !window.gsap) return;
+  if (!landing || reduceMotion) return;
 
-  const { gsap } = window;
-  if (window.ScrollTrigger) gsap.registerPlugin(ScrollTrigger);
+  // Native reveal animations remain available even if GSAP/CDNs fail.
+  landing.querySelectorAll('.manifesto-top, .ritual-card, .future-art, .future-copy > *, .closing-section > *:not(.closing-envelope)').forEach(node => {
+    node.setAttribute('data-reveal', '');
+  });
+  document.documentElement.classList.add('motion-ready');
 
-  const intro = gsap.timeline({ defaults: { ease: 'power3.out' } });
-  intro.from('.hero-eyebrow', { y: 18, opacity: 0, duration: 0.65 })
-    .from('.hero-title', { y: 44, opacity: 0, duration: 0.9 }, '-=0.35')
-    .from('.hero-lead', { y: 24, opacity: 0, duration: 0.7 }, '-=0.48')
-    .from('.hero-actions > *', { y: 16, opacity: 0, stagger: 0.12, duration: 0.55 }, '-=0.35')
-    .from('.hero-art .envelope-hero', { y: 65, rotate: -14, scale: 0.82, opacity: 0, duration: 1.15 }, '-=0.9')
-    .from('.float-note, .hero-art .star', { scale: 0.5, opacity: 0, stagger: 0.12, duration: 0.5 }, '-=0.65');
-
-  if (window.ScrollTrigger) {
-    gsap.utils.toArray('.ritual-card').forEach((card, index) => {
-      gsap.from(card, {
-        y: 70, opacity: 0, rotate: index === 1 ? 0 : (index === 0 ? -2 : 2), duration: 0.85, ease: 'power3.out',
-        scrollTrigger: { trigger: card, start: 'top 82%', once: true }
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
       });
-    });
-    gsap.from('.manifesto-top > *', {
-      y: 34, opacity: 0, stagger: 0.15, duration: 0.8,
-      scrollTrigger: { trigger: '.manifesto-top', start: 'top 82%', once: true }
-    });
-    gsap.from('.polaroid-one', {
-      x: -85, y: 55, rotate: -25, opacity: 0, duration: 1.1, ease: 'back.out(1.4)',
-      scrollTrigger: { trigger: '.future-section', start: 'top 70%', once: true }
-    });
-    gsap.from('.polaroid-two', {
-      x: 90, y: 70, rotate: 28, opacity: 0, duration: 1.1, delay: 0.12, ease: 'back.out(1.4)',
-      scrollTrigger: { trigger: '.future-section', start: 'top 70%', once: true }
-    });
-    gsap.from('.future-copy > *', {
-      x: 45, opacity: 0, stagger: 0.14, duration: 0.8,
-      scrollTrigger: { trigger: '.future-copy', start: 'top 78%', once: true }
-    });
-    gsap.from('.closing-section > *:not(.closing-envelope)', {
-      y: 32, opacity: 0, stagger: 0.12, duration: 0.8,
-      scrollTrigger: { trigger: '.closing-section', start: 'top 78%', once: true }
-    });
+    }, { threshold: 0.14, rootMargin: '0px 0px -35px 0px' });
+    landing.querySelectorAll('[data-reveal]').forEach(node => observer.observe(node));
+  } else {
+    landing.querySelectorAll('[data-reveal]').forEach(node => node.classList.add('is-visible'));
+  }
+
+  // GSAP is an enhancement, never a requirement for the page to animate.
+  if (window.gsap && window.ScrollTrigger) {
+    try {
+      window.gsap.registerPlugin(window.ScrollTrigger);
+      window.gsap.from('.scroll-cue', { opacity: 0, y: 12, delay: 1, duration: .7 });
+    } catch (error) {
+      console.warn('Optional GSAP enhancement unavailable:', error);
+    }
   }
 
   if (window.VANTA && window.VANTA.FOG && window.THREE && !window.matchMedia('(max-width: 700px)').matches) {
@@ -76,6 +66,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.addEventListener('pagehide', () => effect.destroy(), { once: true });
     } catch (error) {
       document.querySelector('#vanta-scene')?.remove();
+      console.warn('Optional Vanta background unavailable:', error);
     }
   }
 });
