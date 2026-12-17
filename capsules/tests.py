@@ -12,6 +12,35 @@ class CapsuleAccessTests(TestCase):
         self.capsule = Capsule.objects.create(owner=self.user, title="Future me", opens_at=timezone.now()+timedelta(days=2), status=Capsule.Status.SEALED)
         self.memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.LETTER, body="A private note")
 
+    def test_owner_can_edit_draft_capsule(self):
+        self.capsule.status = Capsule.Status.DRAFT
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("capsule_edit", args=[self.capsule.pk]), {
+            "title": "Updated future me", "recipient": "Future me", "message": "Remember this.",
+            "opens_at": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.title, "Updated future me")
+        self.assertEqual(self.capsule.message, "Remember this.")
+
+    def test_sealed_capsule_cannot_be_edited(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("capsule_edit", args=[self.capsule.pk]), {
+            "title": "Changed", "opens_at": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.title, "Future me")
+
+    def test_other_user_cannot_edit_capsule(self):
+        self.capsule.status = Capsule.Status.DRAFT
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("capsule_edit", args=[self.capsule.pk]))
+        self.assertEqual(response.status_code, 404)
+
     def test_capsule_is_owner_scoped(self):
         self.client.force_login(self.other)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
