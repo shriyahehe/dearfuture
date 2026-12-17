@@ -64,6 +64,19 @@ def capsule_create(request):
     return render(request, "capsules/capsule_form.html", {"form": form})
 
 @login_required
+def capsule_edit(request, pk):
+    capsule = owned(request, pk)
+    if capsule.status != Capsule.Status.DRAFT:
+        messages.error(request, "Sealed capsules cannot be edited.")
+        return redirect("capsule_detail", pk=pk)
+    form = CapsuleForm(request.POST or None, instance=capsule)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Your capsule details have been updated.")
+        return redirect("capsule_detail", pk=pk)
+    return render(request, "capsules/capsule_form.html", {"form": form, "capsule": capsule})
+
+@login_required
 def capsule_detail(request, pk):
     c = owned(request, pk)
     unlocked = c.is_open
