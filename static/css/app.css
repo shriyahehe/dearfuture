@@ -71,3 +71,8 @@
  .motion-ready [data-reveal]{opacity:1;transform:none;transition:none}
  .envelope-hero,.orbit-one,.orbit-two,.mail-mascot,.star-one,.star-two,.floating-polaroid{animation:none!important}
 }
+
+/* Keep the full-bleed landing aligned below the shared navigation */
+.shell:has(> .landing){width:100%;max-width:none;padding:58px 0 100px;min-height:0}
+@media(max-width:900px){.shell:has(> .landing){padding:58px 0 100px}}
+@media(max-width:650px){.shell:has(> .landing){padding:34px 0 100px}}
