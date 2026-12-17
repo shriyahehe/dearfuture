@@ -1,0 +1,56 @@
+import os
+from django import forms
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.models import User
+from django.utils import timezone
+from .models import Capsule, Memory
+
+class SignUpForm(UserCreationForm):
+    email = forms.EmailField(required=True)
+    class Meta:
+        model = User
+        fields = ("username", "email", "password1", "password2")
+
+class ProfileForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email")
+        widgets = {"first_name": forms.TextInput(attrs={"placeholder": "First name"}), "last_name": forms.TextInput(attrs={"placeholder": "Last name"}), "email": forms.EmailInput(attrs={"placeholder": "you@example.com"})}
+
+class CapsuleForm(forms.ModelForm):
+    opens_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"], widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    class Meta:
+        model = Capsule
+        fields = ("title", "recipient", "message", "opens_at")
+        widgets = {"message": forms.Textarea(attrs={"rows": 4, "placeholder": "Why are you saving this moment?"})}
+    def clean_opens_at(self):
+        value = self.cleaned_data["opens_at"]
+        if timezone.is_naive(value):
+            value = timezone.make_aware(value, timezone.get_current_timezone())
+        if value <= timezone.now():
+            raise forms.ValidationError("Choose a date and time in the future.")
+        return value
+
+class MemoryForm(forms.ModelForm):
+    class Meta:
+        model = Memory
+        fields = ("kind", "title", "body", "url", "file")
+        widgets = {"body": forms.Textarea(attrs={"rows": 6, "placeholder": "Write it down. The future you is listening..." }), "url": forms.URLInput(attrs={"placeholder": "https://"})}
+    def clean(self):
+        data = super().clean()
+        uploaded = data.get("file")
+        kind = data.get("kind")
+        if uploaded:
+            if uploaded.size > 10 * 1024 * 1024:
+                self.add_error("file", "Files must be 10 MB or smaller.")
+            ext = os.path.splitext(uploaded.name)[1].lower()
+            allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav", ".ogg"}
+            if ext not in allowed:
+                self.add_error("file", "Use JPG, PNG, WEBP, MP3, M4A, WAV or OGG.")
+            if kind not in ("photo", "audio"):
+                self.add_error("kind", "Choose Photo or Audio for an attachment.")
+        if kind == "link" and not data.get("url"):
+            self.add_error("url", "Add a URL.")
+        if kind == "letter" and not data.get("body"):
+            self.add_error("body", "Write your letter before saving it.")
+        return data
