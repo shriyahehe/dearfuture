@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<section class="formwrap"><a href="{% url 'dashboard' %}">Back to capsules</a><div class="eyebrow">CHAPTER ONE</div><h1>Give this moment<br>a <em>future.</em></h1><form method="post" class="panel">{% csrf_token %}{{ form.as_p }}<button class="btn wide">Create capsule</button></form></section>{% endblock %}
