@@ -1,1 +1,42 @@
-{% extends "base.html" %}{% block content %}<section class="hero"><div><div class="eyebrow">A LITTLE NOTE TO TOMORROW</div><h1>Some things<br>are worth <em>waiting</em> for.</h1><p class="lead">A tiny time capsule for your thoughts, photos, dreams, and the moments you don't want to lose. Seal them today. Meet them in the future.</p><a class="btn" href="{% url 'signup' %}">Create your first capsule</a><p class="tiny">Your memories stay yours. Closed until their day.</p></div><div class="art"><div class="orbit"></div><div class="envelope"><div class="letter"><small>dear, future me,</small><b>Remember<br>this feeling.</b><i>with love, today</i></div><div class="wax">✳</div></div><span class="float a">a moment<br>to keep</span><span class="float b">open when<br>you're ready</span><span class="star">✦</span><div class="mail-mascot" aria-label="A tiny floating mailbox mascot"><div class="mail-flag"></div><div class="mail-face"><span class="eye"></span><span class="eye"></span><span class="cheek left"></span><span class="cheek right"></span><span class="smile"></span></div><div class="mail-slot"></div></div></div></section><section class="steps"><span>01 · Collect your moments</span><span>02 · Seal them with a date</span><span>03 · Meet them when it's time</span></section>{% endblock %}
+{% extends "base.html" %}{% load static %}{% block title %}dear, future. · Keep a moment for later{% endblock %}{% block extra_head %}<meta name="theme-color" content="#17132f">{% endblock %}{% block content %}
+<div class="landing" data-landing>
+  <section class="hero hero-scene" id="top">
+    <div class="hero-vanta" id="vanta-scene" aria-hidden="true"></div>
+    <div class="hero-copy">
+      <div class="eyebrow hero-eyebrow">A LITTLE NOTE TO TOMORROW</div>
+      <h1 class="hero-title">Some things<br>are worth <em>waiting</em> for.</h1>
+      <p class="lead hero-lead">A tiny time capsule for your thoughts, photos, dreams, and the moments you don't want to lose. Seal them today. Meet them in the future.</p>
+      <div class="hero-actions"><a class="btn hero-cta" href="{% url 'signup' %}">Create your first capsule <span aria-hidden="true">↗</span></a><a class="quiet-link" href="#how-it-works">Discover the ritual <span aria-hidden="true">↓</span></a></div>
+      <p class="tiny hero-footnote">Your memories stay yours. Closed until their day.</p>
+    </div>
+    <div class="art hero-art" aria-label="An illustrated sealed letter waiting to be opened">
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+      <div class="envelope envelope-hero"><div class="letter"><small>dear, future me,</small><b>Remember<br>this feeling.</b><i>with love, today</i></div><div class="wax">✳</div></div>
+      <span class="float float-note note-a">a moment<br>to keep</span><span class="float float-note note-b">open when<br>you're ready</span><span class="star star-one">✦</span><span class="star star-two">✧</span>
+      <div class="mail-mascot" aria-hidden="true"><div class="mail-flag"></div><div class="mail-face"><span class="eye"></span><span class="eye"></span><span class="cheek left"></span><span class="cheek right"></span><span class="smile"></span></div><div class="mail-slot"></div></div>
+    </div>
+    <a class="scroll-cue" href="#how-it-works"><span></span>SCROLL TO BEGIN</a>
+  </section>
+  <section class="manifesto section-pad" id="how-it-works">
+    <div class="manifesto-top"><div class="eyebrow">A SMALL PROMISE TO YOURSELF</div><h2 class="section-title">The present is a gift.<br><em>Let the future unwrap it.</em></h2></div>
+    <div class="ritual-grid">
+      <article class="ritual-card"><div class="ritual-index">01</div><div class="ritual-illustration illustration-write"><div class="paper-sheet"><span></span><span></span><span></span><b>dear me,</b></div><div class="pen-shape"></div></div><h3>Gather the little things.</h3><p>A letter, a photo, a thought you don't want to forget. Put the moment into words.</p></article>
+      <article class="ritual-card"><div class="ritual-index">02</div><div class="ritual-illustration illustration-seal"><div class="mini-envelope"><span></span><b>✳</b></div><i class="spark spark-a">✦</i><i class="spark spark-b">✧</i></div><h3>Seal it for a day.</h3><p>Choose when it should find you. Then let time do its quiet, lovely work.</p></article>
+      <article class="ritual-card"><div class="ritual-index">03</div><div class="ritual-illustration illustration-open"><div class="open-letter"><b>hello, again.</b><span></span><span></span></div><div class="open-sun"></div></div><h3>Meet who you were.</h3><p>When the day arrives, open your capsule and see what your past self saved.</p></article>
+    </div>
+  </section>
+  <section class="future-section section-pad">
+    <div class="future-art" aria-hidden="true"><div class="future-orbit"></div><div class="floating-polaroid polaroid-one"><div></div><span>that summer afternoon</span></div><div class="floating-polaroid polaroid-two"><div></div><span>the day it all changed</span></div><div class="future-star">✳</div></div>
+    <div class="future-copy"><div class="eyebrow">FOR THE PERSON YOU'RE BECOMING</div><h2 class="section-title">A message across<br><em>the miles of time.</em></h2><p>Some days disappear too quickly. Save a piece of them. Send a reminder to the you who hasn't arrived yet.</p><a class="text-link" href="{% url 'signup' %}">Make a little time capsule <span aria-hidden="true">↗</span></a></div>
+  </section>
+  <section class="closing-section">
+    <div class="closing-stars" aria-hidden="true">✦　✧　✳　✦</div><div class="eyebrow">YOUR FUTURE SELF IS WAITING</div><h2>Leave a little<br><em>love for later.</em></h2><a class="btn closing-cta" href="{% url 'signup' %}">Start your first capsule <span aria-hidden="true">↗</span></a><p>No rush. Just a moment worth keeping.</p>
+    <div class="closing-envelope" aria-hidden="true"><div></div><span>✳</span></div>
+  </section>
+</div>
+{% endblock %}{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vanta@0.5.24/dist/vanta.fog.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/ScrollTrigger.min.js"></script>
+{% endblock %}
