@@ -1,0 +1,47 @@
+import uuid
+from pathlib import Path
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+def private_upload_path(instance, filename):
+    suffix = Path(filename).suffix.lower()
+    return f"{instance.capsule.owner_id}/{instance.capsule_id}/{uuid.uuid4().hex}{suffix}"
+
+class Capsule(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SEALED = "sealed", "Sealed"
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="capsules")
+    title = models.CharField(max_length=120)
+    recipient = models.CharField(max_length=120, blank=True)
+    message = models.TextField(blank=True)
+    opens_at = models.DateTimeField(db_index=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    sealed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering = ["opens_at", "-created_at"]
+    @property
+    def is_open(self):
+        return self.status == self.Status.SEALED and timezone.now() >= self.opens_at
+    @property
+    def days_until_open(self):
+        return max(0, (self.opens_at.date() - timezone.localdate()).days)
+
+class Memory(models.Model):
+    class Kind(models.TextChoices):
+        LETTER = "letter", "Letter"
+        NOTE = "note", "Note"
+        LINK = "link", "Link"
+        PHOTO = "photo", "Photo"
+        AUDIO = "audio", "Audio"
+    capsule = models.ForeignKey(Capsule, on_delete=models.CASCADE, related_name="memories")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.NOTE)
+    title = models.CharField(max_length=120, blank=True)
+    body = models.TextField(blank=True)
+    url = models.URLField(blank=True)
+    file = models.FileField(upload_to=private_upload_path, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        ordering = ["-created_at"]
