@@ -85,3 +85,22 @@ class CapsuleAccessTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, "A private note")
+
+
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="reset-user", email="reset@example.com", password="Strong-pass-123")
+
+    def test_password_reset_form_is_available(self):
+        response = self.client.get(reverse("password_reset"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Reset password")
+
+    def test_password_reset_email_is_sent(self):
+        from django.core import mail
+        from django.test import override_settings
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            response = self.client.post(reverse("password_reset"), {"email": self.user.email})
+            self.assertRedirects(response, reverse("password_reset_done"))
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertIn("/accounts/reset/", mail.outbox[0].body)
