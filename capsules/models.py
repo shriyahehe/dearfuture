@@ -19,6 +19,8 @@ class Capsule(models.Model):
     opens_at = models.DateTimeField(db_index=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True)
     sealed_at = models.DateTimeField(null=True, blank=True)
+    opening_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    opened_notification_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["opens_at", "-created_at"]
