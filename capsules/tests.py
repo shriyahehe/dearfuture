@@ -171,6 +171,18 @@ class EmailVerificationTests(TestCase):
         self.assertRedirects(response, reverse("resend_verification"))
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_signup_rejects_duplicate_email(self):
+        User.objects.create_user(username="existing", email=self.email, password="Strong-pass-123")
+        response = self.client.post(reverse("signup"), {
+            "username": "another-user",
+            "email": self.email.upper(),
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this email already exists.")
+        self.assertFalse(User.objects.filter(username="another-user").exists())
+
 class CapsuleNotificationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="notify", email="notify@example.com", password="Strong-pass-123")
@@ -226,14 +238,3 @@ class AccountDeletionTests(TestCase):
         self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
-    def test_signup_rejects_duplicate_email(self):
-        User.objects.create_user(username="existing", email=self.email, password="Strong-pass-123")
-        response = self.client.post(reverse("signup"), {
-            "username": "another-user",
-            "email": self.email.upper(),
-            "password1": "Strong-pass-123",
-            "password2": "Strong-pass-123",
-        })
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "An account with this email already exists.")
-        self.assertFalse(User.objects.filter(username="another-user").exists())
