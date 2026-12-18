@@ -127,11 +127,20 @@ class EmailVerificationTests(TestCase):
         self.assertIn("/accounts/verify/", mail.outbox[0].body)
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_valid_verification_activates_and_logs_in_user(self):
+    def test_verification_get_does_not_activate_account(self):
         user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
         response = self.client.get(reverse("verify_email", kwargs={"uidb64": uid, "token": token}))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertTemplateUsed(response, "registration/email_verification_confirm.html")
+
+    def test_valid_verification_post_activates_and_logs_in_user(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        response = self.client.post(reverse("verify_email", kwargs={"uidb64": uid, "token": token}))
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertRedirects(response, reverse("dashboard"))
@@ -144,6 +153,40 @@ class EmailVerificationTests(TestCase):
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertTemplateUsed(response, "registration/verification_invalid.html")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_verification_uses_generic_response_and_sends_for_pending_account(self):
+        User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        response = self.client.post(reverse("resend_verification"), {"email": self.email})
+        self.assertRedirects(response, reverse("resend_verification"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/accounts/verify/", mail.outbox[0].body)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_verification_does_not_disclose_unknown_email(self):
+        response = self.client.post(reverse("resend_verification"), {"email": "missing@example.com"})
+        self.assertRedirects(response, reverse("resend_verification"))
+        self.assertEqual(len(mail.outbox), 0)
+
+class AccountDeletionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="delete-me", password="Strong-pass-123")
+        self.capsule = Capsule.objects.create(owner=self.user, title="Goodbye", opens_at=timezone.now()+timedelta(days=2))
+        self.memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.NOTE, body="Private")
+
+    def test_account_deletion_requires_correct_password(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("account_delete"), {"password": "wrong"})
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+        self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+    def test_account_deletion_removes_user_and_capsules(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("account_delete"), {"password": "Strong-pass-123"})
+        self.assertTemplateUsed(response, "registration/account_deleted.html")
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
     def test_signup_rejects_duplicate_email(self):
         User.objects.create_user(username="existing", email=self.email, password="Strong-pass-123")
