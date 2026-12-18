@@ -5,6 +5,7 @@ urlpatterns = [
     path("archive/", views.archive, name="archive"),
     path("universe/", views.memory_universe, name="universe"),
     path("settings/", views.settings_view, name="settings"),
+    path("account/delete/", views.account_delete, name="account_delete"),
     path("capsules/new/", views.capsule_create, name="capsule_create"),
     path("capsules/<int:pk>/edit/", views.capsule_edit, name="capsule_edit"),
     path("capsules/<int:pk>/", views.capsule_detail, name="capsule_detail"),
