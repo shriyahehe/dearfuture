@@ -64,7 +64,7 @@ class MemoryForm(forms.ModelForm):
                     if image.format not in {"JPEG", "PNG", "WEBP"}:
                         raise UnidentifiedImageError
                     image.verify()
-                except (UnidentifiedImageError, OSError, ValueError):
+                except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
                     self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
                 finally:
                     uploaded.seek(0)
