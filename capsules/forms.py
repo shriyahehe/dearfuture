@@ -1,8 +1,10 @@
 import os
+import imghdr
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.utils import timezone
+from PIL import Image, UnidentifiedImageError
 from .models import Capsule, Memory
 
 class SignUpForm(UserCreationForm):
@@ -56,6 +58,30 @@ class MemoryForm(forms.ModelForm):
             allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav", ".ogg"}
             if ext not in allowed:
                 self.add_error("file", "Use JPG, PNG, WEBP, MP3, M4A, WAV or OGG.")
+            elif kind == "photo":
+                try:
+                    uploaded.seek(0)
+                    image = Image.open(uploaded)
+                    if image.format not in {"JPEG", "PNG", "WEBP"}:
+                        raise UnidentifiedImageError
+                    image.verify()
+                except (UnidentifiedImageError, OSError, ValueError):
+                    self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
+                finally:
+                    uploaded.seek(0)
+            elif kind == "audio":
+                uploaded.seek(0)
+                header = uploaded.read(16)
+                uploaded.seek(0)
+                valid_audio = (
+                    header.startswith(b"ID3")
+                    or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
+                    or header.startswith(b"RIFF") and header[8:12] == b"WAVE"
+                    or header.startswith(b"OggS")
+                    or len(header) >= 8 and header[4:8] == b"ftyp"
+                )
+                if not valid_audio:
+                    self.add_error("file", "The uploaded file does not contain a supported audio format.")
             if kind not in ("photo", "audio"):
                 self.add_error("kind", "Choose Photo or Audio for an attachment.")
         if kind == "link" and not data.get("url"):
