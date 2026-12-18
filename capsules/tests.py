@@ -2,12 +2,15 @@ from datetime import timedelta
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.management import call_command
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from .models import Capsule, Memory
+from .forms import MemoryForm
 
 class CapsuleAccessTests(TestCase):
     def setUp(self):
@@ -167,6 +170,41 @@ class EmailVerificationTests(TestCase):
         response = self.client.post(reverse("resend_verification"), {"email": "missing@example.com"})
         self.assertRedirects(response, reverse("resend_verification"))
         self.assertEqual(len(mail.outbox), 0)
+
+class CapsuleNotificationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="notify", email="notify@example.com", password="Strong-pass-123")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_due_capsule_notification_is_sent_once(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Open today", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opened_notification_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+        call_command("send_capsule_notifications", stdout=None)
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_capsule_reminder_is_sent_within_24_hours(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Tomorrow", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() + timedelta(hours=12),
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opening_reminder_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+
+class MemoryUploadValidationTests(TestCase):
+    def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
+        upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
+        form = MemoryForm(data={"kind": "photo", "title": "Fake"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
 
 class AccountDeletionTests(TestCase):
     def setUp(self):
