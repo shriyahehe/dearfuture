@@ -4,10 +4,12 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import logout
+from django.db import transaction
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.http import FileResponse, Http404, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponseForbidden, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -46,19 +48,69 @@ def signup(request):
         return render(request, "registration/verification_sent.html", {"email": user.email})
     return render(request, "registration/signup.html", {"form": form})
 
-def verify_email(request, uidb64, token):
+def verification_user(uidb64, token):
     try:
         user_id = force_str(urlsafe_base64_decode(uidb64))
-        user = User.objects.get(pk=user_id)
+        user = User.objects.get(pk=user_id, is_active=False)
     except (TypeError, ValueError, OverflowError, User.DoesNotExist):
-        user = None
-    if user is not None and not user.is_active and default_token_generator.check_token(user, token):
-        user.is_active = True
-        user.save(update_fields=["is_active"])
-        login(request, user)
-        messages.success(request, "Your email is verified. Your account is ready.")
+        return None
+    return user if default_token_generator.check_token(user, token) else None
+
+def verify_email(request, uidb64, token):
+    user = verification_user(uidb64, token)
+    if user is None:
+        return render(request, "registration/verification_invalid.html")
+    if request.method == "GET":
+        return render(request, "registration/email_verification_confirm.html")
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["GET", "POST"])
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    login(request, user)
+    messages.success(request, "Your email is verified. Your account is ready.")
+    return redirect("dashboard")
+
+def resend_verification(request):
+    if request.user.is_authenticated:
         return redirect("dashboard")
-    return render(request, "registration/verification_invalid.html")
+    if request.method == "POST":
+        email = request.POST.get("email", "").strip().lower()
+        user = User.objects.filter(email__iexact=email, is_active=False).first()
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            verification_url = request.build_absolute_uri(
+                reverse("verify_email", kwargs={"uidb64": uid, "token": token})
+            )
+            send_mail(
+                "Verify your dear, future. account",
+                render_to_string("registration/email_verification_email.txt", {
+                    "user": user, "verification_url": verification_url,
+                }),
+                settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
+            )
+        messages.success(request, "If an unverified account uses that address, a new link has been sent.")
+        return redirect("resend_verification")
+    return render(request, "registration/resend_verification.html")
+
+@login_required
+def account_delete(request):
+    if request.method == "GET":
+        return render(request, "capsules/account_delete.html")
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["GET", "POST"])
+    password = request.POST.get("password", "")
+    if not request.user.check_password(password):
+        messages.error(request, "Password incorrect. Your account was not deleted.")
+        return render(request, "capsules/account_delete.html", status=400)
+    user = request.user
+    files = [memory.file for memory in Memory.objects.filter(capsule__owner=user).exclude(file="")]
+    with transaction.atomic():
+        logout(request)
+        user.delete()
+    for stored_file in files:
+        stored_file.delete(save=False)
+    return render(request, "registration/account_deleted.html")
 
 def owned(request, pk):
     return get_object_or_404(Capsule, pk=pk, owner=request.user)
