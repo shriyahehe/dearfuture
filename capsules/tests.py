@@ -1,4 +1,6 @@
 from datetime import timedelta
+from unittest.mock import patch
+from anymail.exceptions import AnymailError
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
@@ -136,6 +138,22 @@ class EmailVerificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("/accounts/verify/", mail.outbox[0].body)
         self.assertNotIn("_auth_user_id", self.client.session)
+
+    @patch("capsules.views.send_mail", side_effect=AnymailError("provider unavailable"))
+    def test_signup_keeps_account_pending_and_shows_retry_when_email_fails(self, send_mail_mock):
+        response = self.client.post(reverse("signup"), {
+            "username": "mail-failed-user",
+            "email": self.email,
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/verification_sent.html")
+        self.assertContains(response, "we could not send the verification email")
+        self.assertContains(response, reverse("resend_verification"))
+        user = User.objects.get(username="mail-failed-user")
+        self.assertFalse(user.is_active)
+        send_mail_mock.assert_called_once()
 
     def test_verification_get_does_not_activate_account(self):
         user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
