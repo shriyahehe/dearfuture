@@ -4,9 +4,16 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
 from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
 from .models import Capsule, Memory
 
@@ -18,10 +25,40 @@ def signup(request):
         return redirect("dashboard")
     form = SignUpForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        user = form.save()
-        login(request, user)
-        return redirect("dashboard")
+        user = form.save(commit=False)
+        user.is_active = False
+        user.save()
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        verification_url = request.build_absolute_uri(
+            reverse("verify_email", kwargs={"uidb64": uid, "token": token})
+        )
+        send_mail(
+            "Verify your dear, future. account",
+            render_to_string("registration/email_verification_email.txt", {
+                "user": user,
+                "verification_url": verification_url,
+            }),
+            settings.DEFAULT_FROM_EMAIL,
+            [user.email],
+            fail_silently=False,
+        )
+        return render(request, "registration/verification_sent.html", {"email": user.email})
     return render(request, "registration/signup.html", {"form": form})
+
+def verify_email(request, uidb64, token):
+    try:
+        user_id = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=user_id)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        user = None
+    if user is not None and not user.is_active and default_token_generator.check_token(user, token):
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        login(request, user)
+        messages.success(request, "Your email is verified. Your account is ready.")
+        return redirect("dashboard")
+    return render(request, "registration/verification_invalid.html")
 
 def owned(request, pk):
     return get_object_or_404(Capsule, pk=pk, owner=request.user)
