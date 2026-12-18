@@ -71,6 +71,14 @@ class CapsuleAccessTests(TestCase):
         self.assertContains(response, "A saved moment")
         self.assertContains(response, "A voice note")
 
+    def test_unlocked_capsule_uses_reveal_layout(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'class="reveal-intro"')
+        self.assertContains(response, 'class="card memory-card"')
+
     def test_unlocked_capsule_reveals_memory(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
         self.capsule.save(update_fields=["opens_at"])
