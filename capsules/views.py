@@ -1,5 +1,7 @@
+import logging
 import mimetypes
 from pathlib import Path
+from anymail.exceptions import AnymailError
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
@@ -19,6 +21,8 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
 from .models import Capsule, Memory
 
+logger = logging.getLogger(__name__)
+
 def home(request):
     return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
 
@@ -35,16 +39,24 @@ def signup(request):
         verification_url = request.build_absolute_uri(
             reverse("verify_email", kwargs={"uidb64": uid, "token": token})
         )
-        send_mail(
-            "Verify your dear, future. account",
-            render_to_string("registration/email_verification_email.txt", {
-                "user": user,
-                "verification_url": verification_url,
-            }),
-            settings.DEFAULT_FROM_EMAIL,
-            [user.email],
-            fail_silently=False,
-        )
+        try:
+            send_mail(
+                "Verify your dear, future. account",
+                render_to_string("registration/email_verification_email.txt", {
+                    "user": user,
+                    "verification_url": verification_url,
+                }),
+                settings.DEFAULT_FROM_EMAIL,
+                [user.email],
+                fail_silently=False,
+            )
+        except AnymailError:
+            logger.exception("Verification email delivery failed for user_id=%s", user.pk)
+            return render(
+                request,
+                "registration/verification_sent.html",
+                {"email": user.email, "delivery_failed": True},
+            )
         return render(request, "registration/verification_sent.html", {"email": user.email})
     return render(request, "registration/signup.html", {"form": form})
 
