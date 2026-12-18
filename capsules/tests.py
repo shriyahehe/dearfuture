@@ -12,6 +12,13 @@ from django.utils.http import urlsafe_base64_encode
 from .models import Capsule, Memory
 from .forms import MemoryForm
 
+class DeploymentHealthCheckTests(TestCase):
+    def test_health_endpoint_confirms_database_connection(self):
+        response = self.client.get(reverse("health_check"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"ok")
+
+
 class CapsuleAccessTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="owner", password="Strong-pass-123")
