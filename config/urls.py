@@ -7,5 +7,6 @@ urlpatterns = [
     path("accounts/", include("django.contrib.auth.urls")),
     path("accounts/signup/", views.signup, name="signup"),
     path("accounts/verify/<uidb64>/<token>/", views.verify_email, name="verify_email"),
+    path("accounts/resend-verification/", views.resend_verification, name="resend_verification"),
     path("", include("capsules.urls")),
 ]
