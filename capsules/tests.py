@@ -1,8 +1,12 @@
 from datetime import timedelta
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from .models import Capsule, Memory
 
 class CapsuleAccessTests(TestCase):
@@ -58,7 +62,6 @@ class CapsuleAccessTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Memory.objects.filter(pk=self.memory.pk).exists())
 
-
     def test_unlocked_capsule_renders_photo_and_audio_previews(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
         self.capsule.save(update_fields=["opens_at"])
@@ -97,10 +100,59 @@ class PasswordResetTests(TestCase):
         self.assertContains(response, "Reset password")
 
     def test_password_reset_email_is_sent(self):
-        from django.core import mail
-        from django.test import override_settings
         with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
             response = self.client.post(reverse("password_reset"), {"email": self.user.email})
             self.assertRedirects(response, reverse("password_reset_done"))
             self.assertEqual(len(mail.outbox), 1)
             self.assertIn("/accounts/reset/", mail.outbox[0].body)
+
+
+class EmailVerificationTests(TestCase):
+    def setUp(self):
+        self.email = "new-user@example.com"
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_signup_creates_inactive_user_and_sends_verification_link(self):
+        response = self.client.post(reverse("signup"), {
+            "username": "new-user",
+            "email": self.email,
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/verification_sent.html")
+        user = User.objects.get(username="new-user")
+        self.assertFalse(user.is_active)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/accounts/verify/", mail.outbox[0].body)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_valid_verification_activates_and_logs_in_user(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        response = self.client.get(reverse("verify_email", kwargs={"uidb64": uid, "token": token}))
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
+
+    def test_invalid_verification_does_not_activate_user(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        response = self.client.get(reverse("verify_email", kwargs={"uidb64": uid, "token": "invalid-token"}))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertTemplateUsed(response, "registration/verification_invalid.html")
+
+    def test_signup_rejects_duplicate_email(self):
+        User.objects.create_user(username="existing", email=self.email, password="Strong-pass-123")
+        response = self.client.post(reverse("signup"), {
+            "username": "another-user",
+            "email": self.email.upper(),
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this email already exists.")
+        self.assertFalse(User.objects.filter(username="another-user").exists())
