@@ -5,11 +5,11 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
-from django.db import transaction
+from django.db import connection, transaction, DatabaseError
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.http import FileResponse, Http404, HttpResponseForbidden, HttpResponseNotAllowed
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -243,12 +243,29 @@ def memory_file(request, pk):
         raise Http404("Still sealed.")
     if not memory.file:
         raise Http404()
-    path = Path(memory.file.path).resolve()
-    root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
-    if root not in path.parents or not path.exists():
+    filename = Path(memory.file.name).name
+    if not settings.USE_R2_STORAGE:
+        path = Path(memory.file.path).resolve()
+        root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
+        if root not in path.parents or not path.is_file():
+            raise Http404()
+    try:
+        file_handle = memory.file.open("rb")
+    except (FileNotFoundError, OSError):
         raise Http404()
-    response = FileResponse(path.open("rb"), content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-    response["Content-Disposition"] = f'inline; filename="{path.name}"'
+    response = FileResponse(
+        file_handle,
+        content_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        filename=filename,
+    )
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+def health_check(request):
+    try:
+        connection.ensure_connection()
+    except DatabaseError:
+        return HttpResponse("unavailable", status=503)
+    return HttpResponse("ok")
