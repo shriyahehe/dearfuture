@@ -19,6 +19,8 @@ class SignUpForm(UserCreationForm):
         return email
 
 class ProfileForm(forms.ModelForm):
+    email = forms.EmailField(disabled=True, help_text="Verified email address.")
+
     class Meta:
         model = User
         fields = ("first_name", "last_name", "email")
