@@ -208,8 +208,8 @@ def memory_create(request, pk):
             with transaction.atomic():
                 list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
                 used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
-                if used_bytes + upload.size > settings.MAX_R2_STORAGE_BYTES:
-                    form.add_error("file", "Dear Future has reached its 8 GB storage safety limit. Try again after storage is freed.")
+                if used_bytes + upload.size > settings.MAX_STORAGE_BYTES:
+                    form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
                     return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
                 memory.file_size = upload.size
                 memory.save()
@@ -276,7 +276,7 @@ def memory_file(request, pk):
     if not memory.file:
         raise Http404()
     filename = Path(memory.file.name).name
-    if not settings.USE_R2_STORAGE:
+    if not settings.USE_REMOTE_STORAGE:
         path = Path(memory.file.path).resolve()
         root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
         if root not in path.parents or not path.is_file():
