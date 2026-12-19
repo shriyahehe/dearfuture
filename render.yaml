@@ -25,6 +25,16 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: dear-future-media
+      - key: SUPABASE_STORAGE_REGION
+        value: eu-west-1
+      - key: SUPABASE_STORAGE_ENDPOINT
+        value: https://xompyvlmpatopqqxebtf.storage.supabase.co/storage/v1/s3
       - key: R2_ACCOUNT_ID
         sync: false
       - key: R2_ACCESS_KEY_ID
