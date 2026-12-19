@@ -26,6 +26,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Validate notification configuration
+        env:
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          DEFAULT_FROM_EMAIL: ${{ secrets.DEFAULT_FROM_EMAIL }}
+        run: |
+          for variable in DJANGO_SECRET_KEY DATABASE_URL BREVO_API_KEY DEFAULT_FROM_EMAIL; do
+            if [ -z "${!variable}" ]; then
+              echo "::error::Required GitHub Actions secret is missing: ${variable}"
+              exit 1
+            fi
+          done
+
       - name: Send due capsule notifications
         env:
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
