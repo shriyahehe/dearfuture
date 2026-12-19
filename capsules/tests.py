@@ -227,6 +227,18 @@ class EmailVerificationTests(TestCase):
         self.assertContains(response, "An account with this email already exists.")
         self.assertFalse(User.objects.filter(username="another-user").exists())
 
+    def test_signup_rejects_case_insensitive_duplicate_username(self):
+        User.objects.create_user(username="ExistingUser", email="first@example.com", password="Strong-pass-123")
+        response = self.client.post(reverse("signup"), {
+            "username": "existinguser",
+            "email": "second@example.com",
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this username already exists.")
+        self.assertEqual(User.objects.filter(username__iexact="existinguser").count(), 1)
+
 class CapsuleNotificationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="notify", email="notify@example.com", password="Strong-pass-123")
