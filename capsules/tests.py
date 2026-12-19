@@ -256,6 +256,25 @@ class CapsuleNotificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
 
 class MemoryUploadValidationTests(TestCase):
+    @override_settings(MAX_R2_STORAGE_BYTES=1)
+    def test_upload_is_rejected_when_global_storage_quota_would_be_exceeded(self):
+        user = User.objects.create_user(username="quota-user", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=user,
+            title="Quota test",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(user)
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Test audio", "file": upload},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "8 GB storage safety limit")
+        self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
     def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
         upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
         form = MemoryForm(data={"kind": "photo", "title": "Fake"}, files={"file": upload})
