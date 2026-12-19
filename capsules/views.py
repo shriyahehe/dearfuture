@@ -94,13 +94,16 @@ def resend_verification(request):
             verification_url = request.build_absolute_uri(
                 reverse("verify_email", kwargs={"uidb64": uid, "token": token})
             )
-            send_mail(
-                "Verify your dear, future. account",
-                render_to_string("registration/email_verification_email.txt", {
-                    "user": user, "verification_url": verification_url,
-                }),
-                settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
-            )
+            try:
+                send_mail(
+                    "Verify your dear, future. account",
+                    render_to_string("registration/email_verification_email.txt", {
+                        "user": user, "verification_url": verification_url,
+                    }),
+                    settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
+                )
+            except AnymailError:
+                logger.exception("Resend verification email failed for user_id=%s", user.pk)
         messages.success(request, "If an unverified account uses that address, a new link has been sent.")
         return redirect("resend_verification")
     return render(request, "registration/resend_verification.html")
