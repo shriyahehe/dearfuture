@@ -8,6 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
 from django.db import connection, transaction, DatabaseError
+from django.db.models import Sum
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
@@ -197,7 +198,18 @@ def memory_create(request, pk):
     if request.method == "POST" and form.is_valid():
         memory = form.save(commit=False)
         memory.capsule = c
-        memory.save()
+        upload = form.cleaned_data.get("file")
+        if upload:
+            with transaction.atomic():
+                list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
+                used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
+                if used_bytes + upload.size > settings.MAX_R2_STORAGE_BYTES:
+                    form.add_error("file", "Dear Future has reached its 8 GB storage safety limit. Try again after storage is freed.")
+                    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
+                memory.file_size = upload.size
+                memory.save()
+        else:
+            memory.save()
         messages.success(request, "Memory tucked safely inside.")
         return redirect("capsule_detail", pk=pk)
     return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
