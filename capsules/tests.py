@@ -351,3 +351,73 @@ class AccountDeletionTests(TestCase):
         self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
+class PrivateMemoryFileAccessTests(TestCase):
+    def setUp(self):
+        from django.core.files.storage import default_storage
+        self.storage = default_storage
+        self.owner = User.objects.create_user(username="file-owner", password="Strong-pass-123")
+        self.other = User.objects.create_user(username="file-other", password="Strong-pass-123")
+        self.capsule = Capsule.objects.create(
+            owner=self.owner,
+            title="Private files",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            title="Private photo",
+        )
+        self.memory.file.save("private.png", SimpleUploadedFile("private.png", b"private-image-bytes"), save=True)
+
+    def test_owner_can_retrieve_draft_file(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    def test_another_user_cannot_retrieve_file(self):
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_unauthenticated_user_is_redirected_to_login(self):
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
+
+    def test_sealed_capsule_file_stays_hidden_until_opening(self):
+        self.capsule.status = Capsule.Status.SEALED
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_opened_capsule_file_becomes_available(self):
+        self.capsule.status = Capsule.Status.SEALED
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["status", "opens_at"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
+
+    def test_deleting_draft_memory_removes_its_file(self):
+        stored_name = self.memory.file.name
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("memory_delete", args=[self.capsule.pk, self.memory.pk])
+        )
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertFalse(self.storage.exists(stored_name))
+        self.assertFalse(Memory.objects.filter(pk=self.memory.pk).exists())
+
+    def test_deleting_draft_capsule_removes_its_files(self):
+        stored_name = self.memory.file.name
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertFalse(self.storage.exists(stored_name))
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
