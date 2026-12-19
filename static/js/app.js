@@ -8,7 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
         id: 'id_username',
         validate: value => {
           if (!value.trim()) return '';
-          if (value.length > 150 || !/^[\\w.@+-]+$/u.test(value)) {
+          if (value.length > 150 || !/^[\\p{L}\\p{N}_@.+-]+$/u.test(value)) {
             return 'Use up to 150 letters, numbers, and @ . + - _ characters.';
           }
           return '';
