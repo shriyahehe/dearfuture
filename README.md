@@ -9,9 +9,13 @@ An animated time-capsule web application built with Python, Django, PostgreSQL, 
 - Create capsules with future opening dates and add letters, notes, links, photos or audio.
 - Draft and sealed capsule lifecycle with draft editing and reveal experience.
 - Server-side ownership and opening-time checks. Sealed memory contents are withheld until the opening time.
-- Private local uploads served through an authenticated owner-checked endpoint, with image/audio content validation.
+- Private media uploads through Supabase Storage S3 (or Cloudflare R2 fallback), served through an authenticated owner-checked endpoint with image/audio content validation. The app enforces an 800 MB global upload cap and 10 MB per-file limit.
 - Responsive editorial UI, CSS motion, floating envelope, mailbox mascot and 3D card hover tilt.
 - PostgreSQL support through DATABASE_URL, with SQLite fallback for quick local setup.
+
+## Private media storage
+
+Production media uses a private Supabase Storage bucket named `dear-future-media` in the project region `eu-west-1`. The bucket is private and limits each object to 10 MB. Django uses server-side S3 credentials; these must never be exposed to browser JavaScript or committed to the repository. Configure `SUPABASE_S3_ACCESS_KEY_ID` and `SUPABASE_S3_SECRET_ACCESS_KEY` in the hosting provider environment, along with the bucket, region and endpoint documented in `.env.example`. When both credentials are absent, local filesystem storage remains active. The application enforces an 800 MB aggregate upload cap; this is an application safeguard, not a provider billing hard cap. Keep the Supabase project on its Free plan and monitor its included storage and egress limits.
 
 ## Local setup
 
