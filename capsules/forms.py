@@ -6,6 +6,7 @@ from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 from .models import Capsule, Memory
 
+
 class SignUpForm(UserCreationForm):
     email = forms.EmailField(required=True)
 
@@ -13,11 +14,18 @@ class SignUpForm(UserCreationForm):
         model = User
         fields = ("username", "email", "password1", "password2")
 
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if User.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError("An account with this username already exists.")
+        return username
+
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
         if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("An account with this email already exists.")
         return email
+
 
 class ProfileForm(forms.ModelForm):
     email = forms.EmailField(disabled=True, help_text="Verified email address.")
@@ -27,12 +35,15 @@ class ProfileForm(forms.ModelForm):
         fields = ("first_name", "last_name", "email")
         widgets = {"first_name": forms.TextInput(attrs={"placeholder": "First name"}), "last_name": forms.TextInput(attrs={"placeholder": "Last name"}), "email": forms.EmailInput(attrs={"placeholder": "you@example.com"})}
 
+
 class CapsuleForm(forms.ModelForm):
     opens_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"], widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+
     class Meta:
         model = Capsule
         fields = ("title", "recipient", "message", "opens_at")
         widgets = {"message": forms.Textarea(attrs={"rows": 4, "placeholder": "Why are you saving this moment?"})}
+
     def clean_opens_at(self):
         value = self.cleaned_data["opens_at"]
         if timezone.is_naive(value):
@@ -41,11 +52,13 @@ class CapsuleForm(forms.ModelForm):
             raise forms.ValidationError("Choose a date and time in the future.")
         return value
 
+
 class MemoryForm(forms.ModelForm):
     class Meta:
         model = Memory
         fields = ("kind", "title", "body", "url", "file")
-        widgets = {"body": forms.Textarea(attrs={"rows": 6, "placeholder": "Write it down. The future you is listening..." }), "url": forms.URLInput(attrs={"placeholder": "https://"})}
+        widgets = {"body": forms.Textarea(attrs={"rows": 6, "placeholder": "Write it down. The future you is listening..."}), "url": forms.URLInput(attrs={"placeholder": "https://"})}
+
     def clean(self):
         data = super().clean()
         uploaded = data.get("file")
