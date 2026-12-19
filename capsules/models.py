@@ -19,6 +19,8 @@ class Capsule(models.Model):
     opens_at = models.DateTimeField(db_index=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT, db_index=True)
     sealed_at = models.DateTimeField(null=True, blank=True)
+    opening_reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    opened_notification_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["opens_at", "-created_at"]
@@ -42,6 +44,18 @@ class Memory(models.Model):
     body = models.TextField(blank=True)
     url = models.URLField(blank=True)
     file = models.FileField(upload_to=private_upload_path, blank=True)
+    file_size = models.PositiveBigIntegerField(default=0, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["-created_at"]
+
+class UploadPolicy(models.Model):
+    uploads_enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "file upload settings"
+        verbose_name_plural = "file upload settings"
+
+    def __str__(self):
+        return "File uploads enabled" if self.uploads_enabled else "File uploads paused"

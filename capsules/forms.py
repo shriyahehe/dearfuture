@@ -3,26 +3,47 @@ from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.utils import timezone
+from PIL import Image, UnidentifiedImageError
 from .models import Capsule, Memory
+
 
 class SignUpForm(UserCreationForm):
     email = forms.EmailField(required=True)
+
     class Meta:
         model = User
         fields = ("username", "email", "password1", "password2")
 
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if User.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError("An account with this username already exists.")
+        return username
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("An account with this email already exists.")
+        return email
+
+
 class ProfileForm(forms.ModelForm):
+    email = forms.EmailField(disabled=True, help_text="Verified email address.")
+
     class Meta:
         model = User
         fields = ("first_name", "last_name", "email")
         widgets = {"first_name": forms.TextInput(attrs={"placeholder": "First name"}), "last_name": forms.TextInput(attrs={"placeholder": "Last name"}), "email": forms.EmailInput(attrs={"placeholder": "you@example.com"})}
 
+
 class CapsuleForm(forms.ModelForm):
     opens_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"], widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+
     class Meta:
         model = Capsule
         fields = ("title", "recipient", "message", "opens_at")
         widgets = {"message": forms.Textarea(attrs={"rows": 4, "placeholder": "Why are you saving this moment?"})}
+
     def clean_opens_at(self):
         value = self.cleaned_data["opens_at"]
         if timezone.is_naive(value):
@@ -31,11 +52,13 @@ class CapsuleForm(forms.ModelForm):
             raise forms.ValidationError("Choose a date and time in the future.")
         return value
 
+
 class MemoryForm(forms.ModelForm):
     class Meta:
         model = Memory
         fields = ("kind", "title", "body", "url", "file")
-        widgets = {"body": forms.Textarea(attrs={"rows": 6, "placeholder": "Write it down. The future you is listening..." }), "url": forms.URLInput(attrs={"placeholder": "https://"})}
+        widgets = {"body": forms.Textarea(attrs={"rows": 6, "placeholder": "Write it down. The future you is listening..."}), "url": forms.URLInput(attrs={"placeholder": "https://"})}
+
     def clean(self):
         data = super().clean()
         uploaded = data.get("file")
@@ -47,6 +70,30 @@ class MemoryForm(forms.ModelForm):
             allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav", ".ogg"}
             if ext not in allowed:
                 self.add_error("file", "Use JPG, PNG, WEBP, MP3, M4A, WAV or OGG.")
+            elif kind == "photo":
+                try:
+                    uploaded.seek(0)
+                    image = Image.open(uploaded)
+                    if image.format not in {"JPEG", "PNG", "WEBP"}:
+                        raise UnidentifiedImageError
+                    image.verify()
+                except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+                    self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
+                finally:
+                    uploaded.seek(0)
+            elif kind == "audio":
+                uploaded.seek(0)
+                header = uploaded.read(16)
+                uploaded.seek(0)
+                valid_audio = (
+                    header.startswith(b"ID3")
+                    or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
+                    or header.startswith(b"RIFF") and header[8:12] == b"WAVE"
+                    or header.startswith(b"OggS")
+                    or len(header) >= 8 and header[4:8] == b"ftyp"
+                )
+                if not valid_audio:
+                    self.add_error("file", "The uploaded file does not contain a supported audio format.")
             if kind not in ("photo", "audio"):
                 self.add_error("kind", "Choose Photo or Audio for an attachment.")
         if kind == "link" and not data.get("url"):

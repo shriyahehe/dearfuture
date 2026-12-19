@@ -1,9 +1,25 @@
 from datetime import timedelta
+from unittest.mock import patch
+from anymail.exceptions import AnymailError
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.core.management import call_command
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from .models import Capsule, Memory
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from .models import Capsule, Memory, UploadPolicy
+from .forms import MemoryForm
+
+class DeploymentHealthCheckTests(TestCase):
+    def test_health_endpoint_confirms_database_connection(self):
+        response = self.client.get(reverse("health_check"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"ok")
+
 
 class CapsuleAccessTests(TestCase):
     def setUp(self):
@@ -11,6 +27,40 @@ class CapsuleAccessTests(TestCase):
         self.other = User.objects.create_user(username="other", password="Strong-pass-123")
         self.capsule = Capsule.objects.create(owner=self.user, title="Future me", opens_at=timezone.now()+timedelta(days=2), status=Capsule.Status.SEALED)
         self.memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.LETTER, body="A private note")
+
+    def test_owner_can_edit_draft_capsule(self):
+        self.capsule.status = Capsule.Status.DRAFT
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("capsule_edit", args=[self.capsule.pk]), {
+            "title": "Updated future me", "recipient": "Future me", "message": "Remember this.",
+            "opens_at": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.title, "Updated future me")
+        self.assertEqual(self.capsule.message, "Remember this.")
+
+    def test_get_seal_endpoint_redirects_to_capsule_detail(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+
+    def test_sealed_capsule_cannot_be_edited(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("capsule_edit", args=[self.capsule.pk]), {
+            "title": "Changed", "opens_at": (timezone.now() + timedelta(days=5)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.title, "Future me")
+
+    def test_other_user_cannot_edit_capsule(self):
+        self.capsule.status = Capsule.Status.DRAFT
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("capsule_edit", args=[self.capsule.pk]))
+        self.assertEqual(response.status_code, 404)
 
     def test_capsule_is_owner_scoped(self):
         self.client.force_login(self.other)
@@ -29,9 +79,345 @@ class CapsuleAccessTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Memory.objects.filter(pk=self.memory.pk).exists())
 
+    def test_unlocked_capsule_renders_photo_and_audio_previews(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.PHOTO, title="A saved moment", file="owner/1/photo.jpg")
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.AUDIO, title="A voice note", file="owner/1/audio.mp3")
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, '<img class="memory-photo"', html=False)
+        self.assertContains(response, '<audio class="memory-audio" controls', html=False)
+        self.assertContains(response, "A saved moment")
+        self.assertContains(response, "A voice note")
+
+    def test_unlocked_capsule_uses_reveal_layout(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'class="reveal-intro"')
+        self.assertContains(response, 'class="card memory-card"')
+
     def test_unlocked_capsule_reveals_memory(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
         self.capsule.save(update_fields=["opens_at"])
         self.client.force_login(self.user)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, "A private note")
+
+
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="reset-user", email="reset@example.com", password="Strong-pass-123")
+
+    def test_password_reset_form_is_available(self):
+        response = self.client.get(reverse("password_reset"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Reset password")
+
+    def test_password_reset_email_is_sent(self):
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            response = self.client.post(reverse("password_reset"), {"email": self.user.email})
+            self.assertRedirects(response, reverse("password_reset_done"))
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertIn("/accounts/reset/", mail.outbox[0].body)
+
+
+class EmailVerificationTests(TestCase):
+    def setUp(self):
+        self.email = "new-user@example.com"
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_signup_creates_inactive_user_and_sends_verification_link(self):
+        response = self.client.post(reverse("signup"), {
+            "username": "new-user",
+            "email": self.email,
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/verification_sent.html")
+        user = User.objects.get(username="new-user")
+        self.assertFalse(user.is_active)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/accounts/verify/", mail.outbox[0].body)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    @patch("capsules.views.send_mail", side_effect=AnymailError("provider unavailable"))
+    def test_signup_keeps_account_pending_and_shows_retry_when_email_fails(self, send_mail_mock):
+        response = self.client.post(reverse("signup"), {
+            "username": "mail-failed-user",
+            "email": self.email,
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/verification_sent.html")
+        self.assertContains(response, "we could not send the verification email")
+        self.assertContains(response, reverse("resend_verification"))
+        user = User.objects.get(username="mail-failed-user")
+        self.assertFalse(user.is_active)
+        send_mail_mock.assert_called_once()
+
+    def test_verification_get_does_not_activate_account(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        response = self.client.get(reverse("verify_email", kwargs={"uidb64": uid, "token": token}))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertTemplateUsed(response, "registration/email_verification_confirm.html")
+
+    def test_valid_verification_post_activates_and_logs_in_user(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        response = self.client.post(reverse("verify_email", kwargs={"uidb64": uid, "token": token}))
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
+
+    def test_invalid_verification_does_not_activate_user(self):
+        user = User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        response = self.client.get(reverse("verify_email", kwargs={"uidb64": uid, "token": "invalid-token"}))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertTemplateUsed(response, "registration/verification_invalid.html")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_verification_uses_generic_response_and_sends_for_pending_account(self):
+        User.objects.create_user(username="pending", email=self.email, password="Strong-pass-123", is_active=False)
+        response = self.client.post(reverse("resend_verification"), {"email": self.email})
+        self.assertRedirects(response, reverse("resend_verification"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/accounts/verify/", mail.outbox[0].body)
+
+    @patch("capsules.views.send_mail", side_effect=AnymailError("provider unavailable"))
+    def test_resend_verification_handles_email_provider_failure(self, send_mail_mock):
+        user = User.objects.create_user(
+            username="pending-mail-failure",
+            email=self.email,
+            password="Strong-pass-123",
+            is_active=False,
+        )
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": self.email},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "If an unverified account uses that address")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        send_mail_mock.assert_called_once()
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_verification_does_not_disclose_unknown_email(self):
+        response = self.client.post(reverse("resend_verification"), {"email": "missing@example.com"})
+        self.assertRedirects(response, reverse("resend_verification"))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_signup_rejects_duplicate_email(self):
+        User.objects.create_user(username="existing", email=self.email, password="Strong-pass-123")
+        response = self.client.post(reverse("signup"), {
+            "username": "another-user",
+            "email": self.email.upper(),
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this email already exists.")
+        self.assertFalse(User.objects.filter(username="another-user").exists())
+
+    def test_signup_rejects_case_insensitive_duplicate_username(self):
+        User.objects.create_user(username="ExistingUser", email="first@example.com", password="Strong-pass-123")
+        response = self.client.post(reverse("signup"), {
+            "username": "existinguser",
+            "email": "second@example.com",
+            "password1": "Strong-pass-123",
+            "password2": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this username already exists.")
+        self.assertEqual(User.objects.filter(username__iexact="existinguser").count(), 1)
+
+class CapsuleNotificationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="notify", email="notify@example.com", password="Strong-pass-123")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_due_capsule_notification_is_sent_once(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Open today", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opened_notification_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+        call_command("send_capsule_notifications", stdout=None)
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_capsule_reminder_is_sent_within_24_hours(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Tomorrow", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() + timedelta(hours=12),
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opening_reminder_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+
+class MemoryUploadValidationTests(TestCase):
+    @override_settings(MAX_STORAGE_BYTES=1)
+    def test_upload_is_rejected_when_global_storage_quota_would_be_exceeded(self):
+        user = User.objects.create_user(username="quota-user", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=user,
+            title="Quota test",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(user)
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Test audio", "file": upload},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "800 MB storage safety limit")
+        self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
+
+    def test_admin_policy_pauses_file_uploads_but_keeps_text_memories_available(self):
+        user = User.objects.create_user(username="paused-user", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=user,
+            title="Paused uploads",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        UploadPolicy.objects.filter(pk=1).update(uploads_enabled=False)
+        self.client.force_login(user)
+
+        get_response = self.client.get(reverse("memory_create", args=[capsule.pk]))
+        self.assertEqual(get_response.status_code, 200)
+        self.assertNotContains(get_response, 'name="file"')
+        self.assertContains(get_response, "Photo and audio uploads are temporarily paused")
+
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
+        post_response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Blocked audio", "file": upload},
+        )
+        self.assertEqual(post_response.status_code, 200)
+        self.assertContains(post_response, "Photo and audio uploads are temporarily paused")
+        self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
+        text_response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "note", "title": "A text memory", "body": "Still available."},
+        )
+        self.assertRedirects(text_response, reverse("capsule_detail", args=[capsule.pk]))
+        self.assertTrue(Memory.objects.filter(capsule=capsule, body="Still available.").exists())
+
+    def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
+        upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
+        form = MemoryForm(data={"kind": "photo", "title": "Fake"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+class AccountDeletionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="delete-me", password="Strong-pass-123")
+        self.capsule = Capsule.objects.create(owner=self.user, title="Goodbye", opens_at=timezone.now()+timedelta(days=2))
+        self.memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.NOTE, body="Private")
+
+    def test_account_deletion_requires_correct_password(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("account_delete"), {"password": "wrong"})
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+        self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+    def test_account_deletion_removes_user_and_capsules(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("account_delete"), {"password": "Strong-pass-123"})
+        self.assertTemplateUsed(response, "registration/account_deleted.html")
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+class PrivateMemoryFileAccessTests(TestCase):
+    def setUp(self):
+        from django.core.files.storage import default_storage
+        self.storage = default_storage
+        self.owner = User.objects.create_user(username="file-owner", password="Strong-pass-123")
+        self.other = User.objects.create_user(username="file-other", password="Strong-pass-123")
+        self.capsule = Capsule.objects.create(
+            owner=self.owner,
+            title="Private files",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            title="Private photo",
+        )
+        self.memory.file.save("private.png", SimpleUploadedFile("private.png", b"private-image-bytes"), save=True)
+
+    def test_owner_can_retrieve_draft_file(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    def test_another_user_cannot_retrieve_file(self):
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_unauthenticated_user_is_redirected_to_login(self):
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response.url)
+
+    def test_sealed_capsule_file_stays_hidden_until_opening(self):
+        self.capsule.status = Capsule.Status.SEALED
+        self.capsule.save(update_fields=["status"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_opened_capsule_file_becomes_available(self):
+        self.capsule.status = Capsule.Status.SEALED
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["status", "opens_at"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
+
+    def test_deleting_draft_memory_removes_its_file(self):
+        stored_name = self.memory.file.name
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("memory_delete", args=[self.capsule.pk, self.memory.pk])
+        )
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertFalse(self.storage.exists(stored_name))
+        self.assertFalse(Memory.objects.filter(pk=self.memory.pk).exists())
+
+    def test_deleting_draft_capsule_removes_its_files(self):
+        stored_name = self.memory.file.name
+        self.client.force_login(self.owner)
+        response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertFalse(self.storage.exists(stored_name))
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())

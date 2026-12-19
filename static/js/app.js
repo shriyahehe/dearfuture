@@ -1,4 +1,63 @@
 document.addEventListener('DOMContentLoaded', () => {
+  // Signup fields get immediate format feedback. Account-existence checks stay
+  // server-side to avoid exposing registered usernames or email addresses.
+  const signup = document.querySelector('[data-signup-form]');
+  if (signup) {
+    const checks = [
+      {
+        id: 'id_username',
+        validate: value => {
+          if (!value.trim()) return '';
+          if (value.length > 150 || !/^[\p{L}\p{N}_@.+-]+$/u.test(value)) {
+            return 'Use up to 150 letters, numbers, and @ . + - _ characters.';
+          }
+          return '';
+        }
+      },
+      {
+        id: 'id_email',
+        validate: value => {
+          if (!value.trim()) return '';
+          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
+            ? ''
+            : 'Enter a valid email address.';
+        }
+      }
+    ];
+
+    checks.forEach(check => {
+      const input = document.getElementById(check.id);
+      if (!input) return;
+      const feedback = document.createElement('small');
+      feedback.className = 'signup-feedback';
+      feedback.setAttribute('aria-live', 'polite');
+      feedback.id = check.id + '-feedback';
+      input.insertAdjacentElement('afterend', feedback);
+      input.setAttribute('aria-describedby', feedback.id);
+
+      const validate = () => {
+        const message = check.validate(input.value);
+        feedback.textContent = message;
+        feedback.hidden = !message;
+        input.setAttribute('aria-invalid', message ? 'true' : 'false');
+        return !message;
+      };
+      input.addEventListener('input', validate);
+      input.addEventListener('blur', validate);
+    });
+
+    signup.addEventListener('submit', event => {
+      const valid = checks.every(check => {
+        const input = document.getElementById(check.id);
+        return !input || !check.validate(input.value);
+      });
+      if (!valid) {
+        event.preventDefault();
+        signup.querySelector('[aria-invalid="true"]')?.focus();
+      }
+    });
+  }
+
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', event => {
       if (!window.confirm(form.dataset.confirm)) event.preventDefault();
@@ -21,11 +80,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-
   const landing = document.querySelector('[data-landing]');
   if (!landing) return;
 
-  // The hero letter is a keyboard-accessible, reversible interaction.
   const envelope = landing.querySelector('.envelope-hero');
   if (envelope) {
     const toggleEnvelope = () => {
@@ -44,7 +101,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (reduceMotion) return;
 
-  // Native reveal animations remain available even if GSAP/CDNs fail.
   landing.querySelectorAll('.manifesto-top, .ritual-card, .future-art, .future-copy > *, .closing-section > *:not(.closing-envelope)').forEach(node => {
     node.setAttribute('data-reveal', '');
   });
@@ -64,7 +120,6 @@ document.addEventListener('DOMContentLoaded', () => {
     landing.querySelectorAll('[data-reveal]').forEach(node => node.classList.add('is-visible'));
   }
 
-  // GSAP is an enhancement, never a requirement for the page to animate.
   if (window.gsap && window.ScrollTrigger) {
     try {
       window.gsap.registerPlugin(window.ScrollTrigger);

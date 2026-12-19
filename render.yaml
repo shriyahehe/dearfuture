@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: dearfuture
+    runtime: python
+    plan: free
+    buildCommand: bash build.sh
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /health/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: dearfuture-mki8.onrender.com
+      - key: CSRF_TRUSTED_ORIGINS
+        value: https://dearfuture-mki8.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: DJANGO_EMAIL_BACKEND
+        value: anymail.backends.brevo.EmailBackend
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: dear-future-media
+      - key: SUPABASE_STORAGE_REGION
+        value: eu-west-1
+      - key: SUPABASE_STORAGE_ENDPOINT
+        value: https://xompyvlmpatopqqxebtf.storage.supabase.co/storage/v1/s3
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false

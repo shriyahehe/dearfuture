@@ -1,14 +1,28 @@
+import logging
 import mimetypes
 from pathlib import Path
+from anymail.exceptions import AnymailError
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404, HttpResponseForbidden
+from django.contrib.auth import logout
+from django.db import connection, transaction, DatabaseError
+from django.db.models import Sum
+from django.contrib.auth.models import User
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
-from .models import Capsule, Memory
+from .models import Capsule, Memory, UploadPolicy
+
+logger = logging.getLogger(__name__)
 
 def home(request):
     return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
@@ -18,10 +32,101 @@ def signup(request):
         return redirect("dashboard")
     form = SignUpForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        user = form.save()
-        login(request, user)
-        return redirect("dashboard")
+        user = form.save(commit=False)
+        user.is_active = False
+        user.save()
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        verification_url = request.build_absolute_uri(
+            reverse("verify_email", kwargs={"uidb64": uid, "token": token})
+        )
+        try:
+            send_mail(
+                "Verify your dear, future. account",
+                render_to_string("registration/email_verification_email.txt", {
+                    "user": user,
+                    "verification_url": verification_url,
+                }),
+                settings.DEFAULT_FROM_EMAIL,
+                [user.email],
+                fail_silently=False,
+            )
+        except AnymailError:
+            logger.exception("Verification email delivery failed for user_id=%s", user.pk)
+            return render(
+                request,
+                "registration/verification_sent.html",
+                {"email": user.email, "delivery_failed": True},
+            )
+        return render(request, "registration/verification_sent.html", {"email": user.email})
     return render(request, "registration/signup.html", {"form": form})
+
+def verification_user(uidb64, token):
+    try:
+        user_id = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=user_id, is_active=False)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        return None
+    return user if default_token_generator.check_token(user, token) else None
+
+def verify_email(request, uidb64, token):
+    user = verification_user(uidb64, token)
+    if user is None:
+        return render(request, "registration/verification_invalid.html")
+    if request.method == "GET":
+        return render(request, "registration/email_verification_confirm.html")
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["GET", "POST"])
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    login(request, user)
+    messages.success(request, "Your email is verified. Your account is ready.")
+    return redirect("dashboard")
+
+def resend_verification(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    if request.method == "POST":
+        email = request.POST.get("email", "").strip().lower()
+        user = User.objects.filter(email__iexact=email, is_active=False).first()
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            verification_url = request.build_absolute_uri(
+                reverse("verify_email", kwargs={"uidb64": uid, "token": token})
+            )
+            try:
+                send_mail(
+                    "Verify your dear, future. account",
+                    render_to_string("registration/email_verification_email.txt", {
+                        "user": user, "verification_url": verification_url,
+                    }),
+                    settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False,
+                )
+            except AnymailError:
+                logger.exception("Resend verification email failed for user_id=%s", user.pk)
+        messages.success(request, "If an unverified account uses that address, a new link has been sent.")
+        return redirect("resend_verification")
+    return render(request, "registration/resend_verification.html")
+
+@login_required
+def account_delete(request):
+    if request.method == "GET":
+        return render(request, "capsules/account_delete.html")
+    if request.method != "POST":
+        return HttpResponseNotAllowed(["GET", "POST"])
+    password = request.POST.get("password", "")
+    if not request.user.check_password(password):
+        messages.error(request, "Password incorrect. Your account was not deleted.")
+        return render(request, "capsules/account_delete.html", status=400)
+    user = request.user
+    files = [memory.file for memory in Memory.objects.filter(capsule__owner=user).exclude(file="")]
+    with transaction.atomic():
+        logout(request)
+        user.delete()
+    for stored_file in files:
+        stored_file.delete(save=False)
+    return render(request, "registration/account_deleted.html")
 
 def owned(request, pk):
     return get_object_or_404(Capsule, pk=pk, owner=request.user)
@@ -64,6 +169,19 @@ def capsule_create(request):
     return render(request, "capsules/capsule_form.html", {"form": form})
 
 @login_required
+def capsule_edit(request, pk):
+    capsule = owned(request, pk)
+    if capsule.status != Capsule.Status.DRAFT:
+        messages.error(request, "Sealed capsules cannot be edited.")
+        return redirect("capsule_detail", pk=pk)
+    form = CapsuleForm(request.POST or None, instance=capsule)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Your capsule details have been updated.")
+        return redirect("capsule_detail", pk=pk)
+    return render(request, "capsules/capsule_form.html", {"form": form, "capsule": capsule})
+
+@login_required
 def capsule_detail(request, pk):
     c = owned(request, pk)
     unlocked = c.is_open
@@ -76,14 +194,30 @@ def memory_create(request, pk):
     if c.status != Capsule.Status.DRAFT:
         messages.error(request, "This capsule is sealed and cannot be edited.")
         return redirect("capsule_detail", pk=pk)
+    uploads_enabled = UploadPolicy.objects.filter(pk=1, uploads_enabled=True).exists()
     form = MemoryForm(request.POST or None, request.FILES or None)
+    if not uploads_enabled:
+        form.fields.pop("file", None)
+        if request.method == "POST" and request.FILES.get("file"):
+            form.add_error(None, "Photo and audio uploads are temporarily paused.")
     if request.method == "POST" and form.is_valid():
         memory = form.save(commit=False)
         memory.capsule = c
-        memory.save()
+        upload = form.cleaned_data.get("file") if uploads_enabled else None
+        if upload:
+            with transaction.atomic():
+                list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
+                used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
+                if used_bytes + upload.size > settings.MAX_STORAGE_BYTES:
+                    form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
+                    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
+                memory.file_size = upload.size
+                memory.save()
+        else:
+            memory.save()
         messages.success(request, "Memory tucked safely inside.")
         return redirect("capsule_detail", pk=pk)
-    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
+    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
 
 @login_required
 def memory_delete(request, pk, memory_pk):
@@ -120,7 +254,7 @@ def capsule_delete(request, pk):
 def capsule_seal(request, pk):
     capsule = owned(request, pk)
     if request.method != "POST":
-        return HttpResponseForbidden("POST required")
+        return redirect("capsule_detail", pk=pk)
     if capsule.status != Capsule.Status.DRAFT:
         messages.info(request, "Already sealed.")
     elif not capsule.memories.exists():
@@ -141,12 +275,29 @@ def memory_file(request, pk):
         raise Http404("Still sealed.")
     if not memory.file:
         raise Http404()
-    path = Path(memory.file.path).resolve()
-    root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
-    if root not in path.parents or not path.exists():
+    filename = Path(memory.file.name).name
+    if not settings.USE_REMOTE_STORAGE:
+        path = Path(memory.file.path).resolve()
+        root = Path(settings.PRIVATE_UPLOAD_ROOT).resolve()
+        if root not in path.parents or not path.is_file():
+            raise Http404()
+    try:
+        file_handle = memory.file.open("rb")
+    except (FileNotFoundError, OSError):
         raise Http404()
-    response = FileResponse(path.open("rb"), content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-    response["Content-Disposition"] = f'inline; filename="{path.name}"'
+    response = FileResponse(
+        file_handle,
+        content_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        filename=filename,
+    )
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+def health_check(request):
+    try:
+        connection.ensure_connection()
+    except DatabaseError:
+        return HttpResponse("unavailable", status=503)
+    return HttpResponse("ok")

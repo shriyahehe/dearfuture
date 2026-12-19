@@ -1,0 +1,7 @@
+Hi {{ user.username }},
+
+Verify your email address to activate your dear, future. account:
+
+{{ verification_url }}
+
+If you did not create this account, you can ignore this email.

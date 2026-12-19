@@ -93,3 +93,5 @@
 .envelope-hero.is-open:after{filter:brightness(.92)}
 @media(max-width:650px){.envelope-hero.is-open .letter{top:-104px}}
 @media(prefers-reduced-motion:reduce){.envelope-hero,.envelope-hero:before,.envelope-hero .letter,.envelope-hero .wax{transition:none!important}}
+
+.signup-feedback{display:block;margin-top:7px;color:#b43d4c;font-size:12px;font-weight:700}.signup-feedback[hidden]{display:none}.panel input[aria-invalid="true"]{border-color:#b43d4c;box-shadow:0 0 0 3px #b43d4c18}
