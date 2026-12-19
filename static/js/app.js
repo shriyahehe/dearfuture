@@ -18,7 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
         id: 'id_email',
         validate: value => {
           if (!value.trim()) return '';
-          return /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value.trim())
+          return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
             ? ''
             : 'Enter a valid email address.';
         }
