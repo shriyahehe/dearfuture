@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from .models import Capsule, Memory
+from .models import Capsule, Memory, UploadPolicy
 from .forms import MemoryForm
 
 class DeploymentHealthCheckTests(TestCase):
@@ -274,6 +274,39 @@ class MemoryUploadValidationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "8 GB storage safety limit")
         self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
+
+    def test_admin_policy_pauses_file_uploads_but_keeps_text_memories_available(self):
+        user = User.objects.create_user(username="paused-user", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=user,
+            title="Paused uploads",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        UploadPolicy.objects.filter(pk=1).update(uploads_enabled=False)
+        self.client.force_login(user)
+
+        get_response = self.client.get(reverse("memory_create", args=[capsule.pk]))
+        self.assertEqual(get_response.status_code, 200)
+        self.assertNotContains(get_response, 'name="file"')
+        self.assertContains(get_response, "Photo and audio uploads are temporarily paused")
+
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
+        post_response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Blocked audio", "file": upload},
+        )
+        self.assertEqual(post_response.status_code, 200)
+        self.assertContains(post_response, "Photo and audio uploads are temporarily paused")
+        self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
+        text_response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "note", "title": "A text memory", "body": "Still available."},
+        )
+        self.assertRedirects(text_response, reverse("capsule_detail", args=[capsule.pk]))
+        self.assertTrue(Memory.objects.filter(capsule=capsule, body="Still available.").exists())
 
     def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
         upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
