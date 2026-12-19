@@ -33,12 +33,36 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
+SUPABASE_S3_ACCESS_KEY_ID = os.getenv("SUPABASE_S3_ACCESS_KEY_ID", "")
+SUPABASE_S3_SECRET_ACCESS_KEY = os.getenv("SUPABASE_S3_SECRET_ACCESS_KEY", "")
+SUPABASE_STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "dear-future-media")
+SUPABASE_STORAGE_REGION = os.getenv("SUPABASE_STORAGE_REGION", "eu-west-1")
+SUPABASE_STORAGE_ENDPOINT = os.getenv("SUPABASE_STORAGE_ENDPOINT", "https://xompyvlmpatopqqxebtf.storage.supabase.co/storage/v1/s3")
+
 R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "")
 R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "")
 R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
 R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "")
-USE_R2_STORAGE = all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
-if USE_R2_STORAGE:
+USE_SUPABASE_STORAGE = bool(SUPABASE_S3_ACCESS_KEY_ID and SUPABASE_S3_SECRET_ACCESS_KEY)
+USE_R2_STORAGE = not USE_SUPABASE_STORAGE and all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
+USE_REMOTE_STORAGE = USE_SUPABASE_STORAGE or USE_R2_STORAGE
+if USE_SUPABASE_STORAGE:
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "access_key": SUPABASE_S3_ACCESS_KEY_ID,
+            "secret_key": SUPABASE_S3_SECRET_ACCESS_KEY,
+            "bucket_name": SUPABASE_STORAGE_BUCKET,
+            "endpoint_url": SUPABASE_STORAGE_ENDPOINT,
+            "region_name": SUPABASE_STORAGE_REGION,
+            "default_acl": None,
+            "querystring_auth": True,
+            "file_overwrite": False,
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+        },
+    }
+elif USE_R2_STORAGE:
     STORAGES["default"] = {
         "BACKEND": "storages.backends.s3.S3Storage",
         "OPTIONS": {
@@ -54,7 +78,7 @@ if USE_R2_STORAGE:
             "signature_version": "s3v4",
         },
     }
-MAX_R2_STORAGE_BYTES = 8 * 1024 * 1024 * 1024
+MAX_STORAGE_BYTES = 800 * 1024 * 1024
 PRIVATE_UPLOAD_ROOT = BASE_DIR / "private_uploads"
 MEDIA_ROOT = PRIVATE_UPLOAD_ROOT
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
