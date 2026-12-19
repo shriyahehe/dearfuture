@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
-from .models import Capsule, Memory
+from .models import Capsule, Memory, UploadPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -194,25 +194,30 @@ def memory_create(request, pk):
     if c.status != Capsule.Status.DRAFT:
         messages.error(request, "This capsule is sealed and cannot be edited.")
         return redirect("capsule_detail", pk=pk)
+    uploads_enabled = UploadPolicy.objects.filter(pk=1, uploads_enabled=True).exists()
     form = MemoryForm(request.POST or None, request.FILES or None)
+    if not uploads_enabled:
+        form.fields.pop("file", None)
+        if request.method == "POST" and request.FILES.get("file"):
+            form.add_error(None, "Photo and audio uploads are temporarily paused.")
     if request.method == "POST" and form.is_valid():
         memory = form.save(commit=False)
         memory.capsule = c
-        upload = form.cleaned_data.get("file")
+        upload = form.cleaned_data.get("file") if uploads_enabled else None
         if upload:
             with transaction.atomic():
                 list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
                 used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
                 if used_bytes + upload.size > settings.MAX_R2_STORAGE_BYTES:
                     form.add_error("file", "Dear Future has reached its 8 GB storage safety limit. Try again after storage is freed.")
-                    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
+                    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
                 memory.file_size = upload.size
                 memory.save()
         else:
             memory.save()
         messages.success(request, "Memory tucked safely inside.")
         return redirect("capsule_detail", pk=pk)
-    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c})
+    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
 
 @login_required
 def memory_delete(request, pk, memory_pk):
