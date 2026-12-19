@@ -48,3 +48,14 @@ class Memory(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["-created_at"]
+
+class UploadPolicy(models.Model):
+    uploads_enabled = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "file upload settings"
+        verbose_name_plural = "file upload settings"
+
+    def __str__(self):
+        return "File uploads enabled" if self.uploads_enabled else "File uploads paused"
