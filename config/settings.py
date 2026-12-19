@@ -54,6 +54,7 @@ if USE_R2_STORAGE:
             "signature_version": "s3v4",
         },
     }
+MAX_R2_STORAGE_BYTES = 8 * 1024 * 1024 * 1024
 PRIVATE_UPLOAD_ROOT = BASE_DIR / "private_uploads"
 MEDIA_ROOT = PRIVATE_UPLOAD_ROOT
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
