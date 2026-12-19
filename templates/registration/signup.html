@@ -1,1 +1,14 @@
-{% extends "base.html" %}{% block content %}<section class="formwrap"><div class="eyebrow">A NOTE TO YOUR FUTURE SELF</div><h1>Let's make<br>something <em>lasting.</em></h1><form method="post" class="panel">{% csrf_token %}{{ form.as_p }}<button class="btn wide">Create account</button></form><p>Already have an account? <a href="{% url 'login' %}">Log in</a></p></section>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<section class="formwrap">
+  <div class="eyebrow">A NOTE TO YOUR FUTURE SELF</div>
+  <h1>Let's make<br>something <em>lasting.</em></h1>
+  <form method="post" class="panel" data-signup-form novalidate>
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn wide" type="submit">Create account</button>
+    <p class="tiny" aria-live="polite">We'll check your details as you type. Account availability is confirmed securely when you submit.</p>
+  </form>
+  <p>Already have an account? <a href="{% url 'login' %}">Log in</a></p>
+</section>
+{% endblock %}
