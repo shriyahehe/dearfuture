@@ -254,7 +254,7 @@ def capsule_delete(request, pk):
 def capsule_seal(request, pk):
     capsule = owned(request, pk)
     if request.method != "POST":
-        return HttpResponseForbidden("POST required")
+        return redirect("capsule_detail", pk=pk)
     if capsule.status != Capsule.Status.DRAFT:
         messages.info(request, "Already sealed.")
     elif not capsule.memories.exists():
