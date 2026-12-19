@@ -13,6 +13,7 @@ class CapsuleAdmin(admin.ModelAdmin):
 @admin.register(UploadPolicy)
 class UploadPolicyAdmin(admin.ModelAdmin):
     list_display = ("uploads_enabled", "updated_at")
+    list_display_links = None
     list_editable = ("uploads_enabled",)
     readonly_fields = ("updated_at",)
 
