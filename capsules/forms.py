@@ -6,6 +6,8 @@ from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 from .models import Capsule, Memory
 
+MAX_UPLOAD_FILE_BYTES = 5 * 1024 * 1024
+
 
 class SignUpForm(UserCreationForm):
     email = forms.EmailField(required=True)
@@ -64,8 +66,8 @@ class MemoryForm(forms.ModelForm):
         uploaded = data.get("file")
         kind = data.get("kind")
         if uploaded:
-            if uploaded.size > 10 * 1024 * 1024:
-                self.add_error("file", "Files must be 10 MB or smaller.")
+            if uploaded.size > MAX_UPLOAD_FILE_BYTES:
+                self.add_error("file", "Files must be 5 MB or smaller.")
             ext = os.path.splitext(uploaded.name)[1].lower()
             allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav", ".ogg"}
             if ext not in allowed:

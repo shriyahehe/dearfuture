@@ -325,6 +325,26 @@ class MemoryUploadValidationTests(TestCase):
         self.assertRedirects(text_response, reverse("capsule_detail", args=[capsule.pk]))
         self.assertTrue(Memory.objects.filter(capsule=capsule, body="Still available.").exists())
 
+
+    def test_file_upload_accepts_exactly_5_mb(self):
+        upload = SimpleUploadedFile(
+            "voice.mp3",
+            b"ID3" + bytes(5 * 1024 * 1024 - 3),
+            content_type="audio/mpeg",
+        )
+        form = MemoryForm(data={"kind": "audio", "title": "5 MB audio"}, files={"file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_file_upload_rejects_files_over_5_mb(self):
+        upload = SimpleUploadedFile(
+            "voice.mp3",
+            b"ID3" + bytes(5 * 1024 * 1024 - 2),
+            content_type="audio/mpeg",
+        )
+        form = MemoryForm(data={"kind": "audio", "title": "Oversized audio"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Files must be 5 MB or smaller.", form.errors["file"])
+
     def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
         upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
         form = MemoryForm(data={"kind": "photo", "title": "Fake"}, files={"file": upload})
