@@ -190,6 +190,25 @@ class EmailVerificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("/accounts/verify/", mail.outbox[0].body)
 
+    @patch("capsules.views.send_mail", side_effect=AnymailError("provider unavailable"))
+    def test_resend_verification_handles_email_provider_failure(self, send_mail_mock):
+        user = User.objects.create_user(
+            username="pending-mail-failure",
+            email=self.email,
+            password="Strong-pass-123",
+            is_active=False,
+        )
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": self.email},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "If an unverified account uses that address")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        send_mail_mock.assert_called_once()
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_resend_verification_does_not_disclose_unknown_email(self):
         response = self.client.post(reverse("resend_verification"), {"email": "missing@example.com"})
