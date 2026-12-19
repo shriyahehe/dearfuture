@@ -41,6 +41,11 @@ class CapsuleAccessTests(TestCase):
         self.assertEqual(self.capsule.title, "Updated future me")
         self.assertEqual(self.capsule.message, "Remember this.")
 
+    def test_get_seal_endpoint_redirects_to_capsule_detail(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+
     def test_sealed_capsule_cannot_be_edited(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("capsule_edit", args=[self.capsule.pk]), {
