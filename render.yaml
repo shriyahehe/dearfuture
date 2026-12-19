@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: dear-future
+    name: dearfuture
     runtime: python
     plan: free
     buildCommand: bash build.sh
@@ -14,9 +14,9 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_ALLOWED_HOSTS
-        value: dear-future.onrender.com
+        value: dearfuture-mki8.onrender.com
       - key: CSRF_TRUSTED_ORIGINS
-        value: https://dear-future.onrender.com
+        value: https://dearfuture-mki8.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: DJANGO_EMAIL_BACKEND
