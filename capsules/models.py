@@ -44,6 +44,7 @@ class Memory(models.Model):
     body = models.TextField(blank=True)
     url = models.URLField(blank=True)
     file = models.FileField(upload_to=private_upload_path, blank=True)
+    file_size = models.PositiveBigIntegerField(default=0, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["-created_at"]
