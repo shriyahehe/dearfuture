@@ -264,6 +264,21 @@ class CapsuleNotificationTests(TestCase):
         call_command("send_capsule_notifications", stdout=None)
         self.assertEqual(len(mail.outbox), 1)
 
+    @patch("capsules.management.commands.send_capsule_notifications.send_mail", side_effect=[Exception("provider unavailable"), None])
+    def test_failed_opening_notification_is_retried_on_next_run(self, send_mail_mock):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Retry delivery", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        call_command("send_capsule_notifications", stderr=None)
+        capsule.refresh_from_db()
+        self.assertIsNone(capsule.opened_notification_sent_at)
+        send_mail_mock.side_effect = None
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            call_command("send_capsule_notifications", stdout=None)
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opened_notification_sent_at)
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_capsule_reminder_is_sent_within_24_hours(self):
         capsule = Capsule.objects.create(
@@ -393,7 +408,7 @@ class MemoryUploadValidationTests(TestCase):
         self.assertIn("Use a supported audio file format.", form.errors["file"])
 
     def test_video_upload_rejects_unrecognized_extension_even_with_video_signature(self):
-        upload = SimpleUploadedFile("clip.bin", b"\\x00\\x00\\x00\\x18ftyp" + bytes(20), content_type="video/mp4")
+        upload = SimpleUploadedFile("clip.bin", b"\x00\x00\x00\x18ftyp" + bytes(20), content_type="video/mp4")
         form = MemoryForm(data={"kind": "video", "title": "Wrong extension"}, files={"file": upload})
         self.assertFalse(form.is_valid())
         self.assertIn("Use a supported video file format.", form.errors["file"])
