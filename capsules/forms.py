@@ -33,9 +33,13 @@ class SignUpForm(UserCreationForm):
 
 class EmailVerificationAuthenticationForm(AuthenticationForm):
     def clean(self):
+        failure = None
         try:
-            return super().clean()
-        except forms.ValidationError:
+            cleaned_data = super().clean()
+        except forms.ValidationError as error:
+            failure = error
+            cleaned_data = self.cleaned_data
+        if failure or self.errors:
             username = self.cleaned_data.get("username")
             password = self.cleaned_data.get("password")
             user = User.objects.filter(username__iexact=username).first() if username else None
@@ -44,7 +48,9 @@ class EmailVerificationAuthenticationForm(AuthenticationForm):
                     "This account has not been verified yet. Request a new verification link below.",
                     code="inactive",
                 )
-            raise
+            if failure:
+                raise failure
+        return cleaned_data
 
 class ProfileForm(forms.ModelForm):
     email = forms.EmailField(disabled=True, help_text="Verified email address.")
