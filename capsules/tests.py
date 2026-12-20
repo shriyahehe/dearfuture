@@ -542,3 +542,33 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertRedirects(response, reverse("dashboard"))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+
+class PendingMediaDeletionCommandTests(TestCase):
+    @patch("capsules.management.commands.delete_pending_media.default_storage.delete")
+    def test_successful_deletion_removes_queue_entry(self, delete_mock):
+        item = PendingMediaDeletion.objects.create(file_name="owner/1/photo.jpg")
+
+        call_command("delete_pending_media")
+
+        delete_mock.assert_called_once_with(item.file_name)
+        self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
+
+    @patch(
+        "capsules.management.commands.delete_pending_media.default_storage.delete",
+        side_effect=[OSError("storage unavailable"), None],
+    )
+    def test_failed_deletion_is_retained_and_later_retry_clears_entry(self, delete_mock):
+        item = PendingMediaDeletion.objects.create(file_name="owner/1/audio.mp3")
+
+        call_command("delete_pending_media")
+
+        item.refresh_from_db()
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.last_error, "OSError")
+        self.assertTrue(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
+
+        call_command("delete_pending_media")
+
+        self.assertEqual(delete_mock.call_count, 2)
+        self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
