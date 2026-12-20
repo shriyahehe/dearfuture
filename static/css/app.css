@@ -122,3 +122,5 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 @media(max-width:650px){.hero-art{margin:-4px -10px;transform:scale(.82)}.hero-scene{overflow:hidden}.float-note{max-width:125px}}
 
 .card h3{font-family:'Concert One',sans-serif;font-size:27px;margin:0 0 8px}.memory-card{opacity:1}
+
+.universe-card h3{font:25px 'Concert One',sans-serif;margin:10px 0}
