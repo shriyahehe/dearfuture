@@ -307,7 +307,7 @@ class MemoryUploadValidationTests(TestCase):
         get_response = self.client.get(reverse("memory_create", args=[capsule.pk]))
         self.assertEqual(get_response.status_code, 200)
         self.assertNotContains(get_response, 'name="file"')
-        self.assertContains(get_response, "Photo and audio uploads are temporarily paused")
+        self.assertContains(get_response, "Photo, audio and video uploads are temporarily paused")
 
         upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
         post_response = self.client.post(
@@ -315,7 +315,7 @@ class MemoryUploadValidationTests(TestCase):
             {"kind": "audio", "title": "Blocked audio", "file": upload},
         )
         self.assertEqual(post_response.status_code, 200)
-        self.assertContains(post_response, "Photo and audio uploads are temporarily paused")
+        self.assertContains(post_response, "Photo, audio and video uploads are temporarily paused")
         self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
 
         text_response = self.client.post(
