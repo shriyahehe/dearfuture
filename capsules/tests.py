@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from .models import Capsule, Memory, UploadPolicy
+from .models import Capsule, Memory, PendingMediaDeletion, UploadPolicy
 from .forms import MemoryForm
 
 class DeploymentHealthCheckTests(TestCase):
@@ -432,6 +432,18 @@ class AccountDeletionTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
         self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+    def test_account_deletion_queues_media_before_cascading_database_records(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        memory = Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.PHOTO)
+        memory.file.save("account-photo.jpg", SimpleUploadedFile("account-photo.jpg", b"image-bytes"), save=True)
+        stored_name = memory.file.name
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("account_delete"), {"password": "Strong-pass-123"})
+        self.assertTemplateUsed(response, "registration/account_deleted.html")
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertTrue(PendingMediaDeletion.objects.filter(file_name=stored_name).exists())
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
     def test_account_deletion_removes_user_and_capsules(self):
         self.client.force_login(self.user)
