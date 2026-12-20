@@ -343,7 +343,7 @@ class MemoryUploadValidationTests(TestCase):
         )
         form = MemoryForm(data={"kind": "audio", "title": "Oversized audio"}, files={"file": upload})
         self.assertFalse(form.is_valid())
-        self.assertIn("Files must be 5 MB or smaller.", form.errors["file"])
+        self.assertIn("Audio files must be 5 MB or smaller.", form.errors["file"])
 
     def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
         upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
