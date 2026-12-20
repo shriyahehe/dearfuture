@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
-from .models import Capsule, Memory, UploadPolicy
+from .models import Capsule, Memory, PendingMediaDeletion, UploadPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +120,16 @@ def account_delete(request):
         messages.error(request, "Password incorrect. Your account was not deleted.")
         return render(request, "capsules/account_delete.html", status=400)
     user = request.user
-    files = [memory.file for memory in Memory.objects.filter(capsule__owner=user).exclude(file="")]
+    file_names = list(
+        Memory.objects.filter(capsule__owner=user)
+        .exclude(file="")
+        .values_list("file", flat=True)
+    )
     with transaction.atomic():
+        for file_name in file_names:
+            PendingMediaDeletion.objects.get_or_create(file_name=file_name)
         logout(request)
         user.delete()
-    for stored_file in files:
-        stored_file.delete(save=False)
     return render(request, "registration/account_deleted.html")
 
 def owned(request, pk):
