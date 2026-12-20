@@ -83,7 +83,6 @@ document.addEventListener('DOMContentLoaded', () => {
       toggle.textContent = reveal ? 'Hide' : 'Show';
       toggle.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
       toggle.setAttribute('aria-pressed', String(reveal));
-      input.focus();
     });
   });
 
@@ -113,6 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
       confirmCancel.focus();
     });
   });
+  confirmDialog.addEventListener('cancel', () => { pendingForm = null; });
   const closeConfirmation = () => {
     confirmDialog.close();
     pendingForm = null;
@@ -203,8 +203,8 @@ document.addEventListener('DOMContentLoaded', () => {
       note: 'Add a short note or thought.',
       link: 'Save a link you want to revisit.',
       photo: 'JPG, PNG or WEBP. Maximum 5 MB.',
-      audio: 'MP3, M4A, WAV or OGG. Maximum 5 MB.',
-      video: 'MP4, MOV or WEBM. Maximum 25 MB.'
+      audio: 'MP3, M4A, WAV or OGG. Maximum 5 MB. Add a transcript in the text field.',
+      video: 'MP4, MOV or WEBM. Maximum 25 MB. Add captions or a transcript in the text field.'
     };
     const updateMemoryFields = () => {
       const value = kind.value;
