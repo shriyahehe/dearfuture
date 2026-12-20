@@ -354,7 +354,7 @@ class MemoryUploadValidationTests(TestCase):
     def test_video_upload_accepts_exactly_25_mb(self):
         upload = SimpleUploadedFile(
             "clip.mp4",
-            b"\\x00\\x00\\x00\\x18ftyp" + bytes(25 * 1024 * 1024 - 8),
+            b"\x00\x00\x00\x18ftyp" + bytes(25 * 1024 * 1024 - 8),
             content_type="video/mp4",
         )
         form = MemoryForm(data={"kind": "video", "title": "25 MB video"}, files={"file": upload})
@@ -363,7 +363,7 @@ class MemoryUploadValidationTests(TestCase):
     def test_video_upload_rejects_files_over_25_mb(self):
         upload = SimpleUploadedFile(
             "clip.mp4",
-            b"\\x00\\x00\\x00\\x18ftyp" + bytes(25 * 1024 * 1024 - 7),
+            b"\x00\x00\x00\x18ftyp" + bytes(25 * 1024 * 1024 - 7),
             content_type="video/mp4",
         )
         form = MemoryForm(data={"kind": "video", "title": "Large video"}, files={"file": upload})
