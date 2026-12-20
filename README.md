@@ -15,7 +15,7 @@ An animated time-capsule web application built with Python, Django, PostgreSQL, 
 
 ## Private media storage
 
-Production media writes to the private Cloudflare R2 bucket `dear-future-media`. Django uses server-side R2 S3 credentials; never expose them to browser JavaScript or commit them. Configure `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET_NAME` in Render. When R2 is configured, new uploads go only to R2. The custom storage backend can read older objects from the private Supabase bucket while migration is incomplete. Keep Supabase credentials configured until migration and verification are complete. The app-level aggregate upload cap is 800 MB and is not a provider billing hard cap. The R2 bucket's provider-side object-size limit must be at least 25 MB to accept video uploads.
+Production media writes to the private Cloudflare R2 bucket `dear-future-media`. Django uses server-side R2 S3 credentials; never expose them to browser JavaScript or commit them. Configure `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET_NAME` in Render. When R2 is configured, new uploads go only to R2. The custom storage backend can read older objects from the private Supabase bucket while migration is incomplete. Keep Supabase credentials configured until migration and verification are complete. The app-level aggregate upload cap is 800 MB and is not a provider billing hard cap. R2's documented object and upload limits are far above the app's 25 MB video limit.
 
 ## Local setup
 
