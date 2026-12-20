@@ -120,3 +120,5 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 
 .danger{color:#a73543}.scroll-cue,.ritual-index,.universe-card small,.count>small,.panel ul,.helptext{font-size:12px}.countdown-note{display:block;margin-top:8px;color:var(--muted);font-size:12px;line-height:1.5}.hero-art{max-width:100%}
 @media(max-width:650px){.hero-art{margin:-4px -10px;transform:scale(.82)}.hero-scene{overflow:hidden}.float-note{max-width:125px}}
+
+.card h3{font-family:'Concert One',sans-serif;font-size:27px;margin:0 0 8px}.memory-card{opacity:1}
