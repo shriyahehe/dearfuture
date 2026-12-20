@@ -104,6 +104,7 @@ h1 em{color:#e85a5a}
 .manifesto .section-title em{color:#e85a5a}
 .eyebrow{font-size:12px}
 .cardtop small,.card small,.countdown-units small,.locked-empty .locked-label{font-size:12px}
+.letter small,.letter i{font-size:11px}
 .panel input:focus,.panel textarea:focus,.panel select:focus{outline:2px solid var(--violet);outline-offset:2px;box-shadow:none}
 a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-visible,.panel textarea:focus-visible,.panel select:focus-visible{outline:3px solid var(--violet);outline-offset:3px}
 .skip-link{position:absolute;left:16px;top:-60px;z-index:1000;padding:12px 18px;background:var(--ink);color:#fff;border-radius:10px;font-weight:900}
