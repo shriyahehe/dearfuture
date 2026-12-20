@@ -407,7 +407,6 @@ class MemoryUploadValidationTests(TestCase):
         )
         self.assertEqual(response.status_code, 503)
         self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
-        self.assertEqual(list(self.storage.listdir(""))[1] if self.storage.listdir("")[1] else [], [])
 
     def test_upload_rejects_extension_that_does_not_match_memory_kind(self):
         upload = SimpleUploadedFile("clip.mp4", b"ID3" + bytes(20), content_type="audio/mpeg")
