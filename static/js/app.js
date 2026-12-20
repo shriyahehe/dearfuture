@@ -33,7 +33,8 @@ document.addEventListener('DOMContentLoaded', () => {
       feedback.setAttribute('aria-live', 'polite');
       feedback.id = check.id + '-feedback';
       input.insertAdjacentElement('afterend', feedback);
-      input.setAttribute('aria-describedby', feedback.id);
+      const describedBy = input.getAttribute('aria-describedby');
+      input.setAttribute('aria-describedby', [describedBy, feedback.id].filter(Boolean).join(' '));
 
       const validate = () => {
         const message = check.validate(input.value);
