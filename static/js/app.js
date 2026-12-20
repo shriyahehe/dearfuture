@@ -255,10 +255,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const visible = name === 'body' ? ['letter', 'note', 'audio', 'video'].includes(value)
           : name === 'url' ? value === 'link'
           : ['photo', 'audio', 'video'].includes(value);
-        const show = visible || Boolean(row.querySelector('.errorlist'));
-        row.hidden = !show;
-        input.disabled = !show;
-        if (!show) input.value = '';
+        const hasError = Boolean(row.querySelector('.errorlist'));
+        row.hidden = !visible && !hasError;
+        input.disabled = !visible;
+        if (!visible) input.value = '';
         if (name === 'body') {
           const label = row.querySelector('label');
           if (label) label.textContent = ['audio', 'video'].includes(value) ? 'Transcript or captions' : 'Body';
