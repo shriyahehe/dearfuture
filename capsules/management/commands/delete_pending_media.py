@@ -2,7 +2,7 @@ import logging
 
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
-from django.db import models
+from django.db import models, transaction
 
 from capsules.models import PendingMediaDeletion
 
@@ -20,6 +20,7 @@ class Command(BaseCommand):
         if limit < 1:
             self.stderr.write(self.style.ERROR("--limit must be at least 1"))
             return
+
         processed = deleted = failed = 0
         ids = list(
             PendingMediaDeletion.objects.order_by("created_at")
@@ -27,9 +28,10 @@ class Command(BaseCommand):
         )
         for item_id in ids:
             try:
-                item = PendingMediaDeletion.objects.get(pk=item_id)
-                default_storage.delete(item.file_name)
-                item.delete()
+                with transaction.atomic():
+                    item = PendingMediaDeletion.objects.select_for_update().get(pk=item_id)
+                    default_storage.delete(item.file_name)
+                    item.delete()
                 deleted += 1
             except PendingMediaDeletion.DoesNotExist:
                 continue
@@ -41,6 +43,7 @@ class Command(BaseCommand):
                 )
                 logger.exception("Queued media deletion failed for queue_id=%s", item_id)
             processed += 1
+
         self.stdout.write(f"Queue items processed: {processed}")
         self.stdout.write(f"Objects deleted or already absent: {deleted}")
         self.stdout.write(f"Failures retained for retry: {failed}")
