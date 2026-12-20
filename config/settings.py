@@ -43,10 +43,12 @@ R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "")
 R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "")
 R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
 R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "")
+USE_R2_STORAGE = all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
 USE_SUPABASE_STORAGE = bool(SUPABASE_S3_ACCESS_KEY_ID and SUPABASE_S3_SECRET_ACCESS_KEY)
-USE_R2_STORAGE = not USE_SUPABASE_STORAGE and all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
-USE_REMOTE_STORAGE = USE_SUPABASE_STORAGE or USE_R2_STORAGE
-if USE_SUPABASE_STORAGE:
+USE_REMOTE_STORAGE = USE_R2_STORAGE or USE_SUPABASE_STORAGE
+if USE_R2_STORAGE:
+    STORAGES["default"] = {"BACKEND": "capsules.storage.R2PrimarySupabaseFallbackStorage"}
+elif USE_SUPABASE_STORAGE:
     STORAGES["default"] = {
         "BACKEND": "storages.backends.s3.S3Storage",
         "OPTIONS": {
@@ -62,27 +64,11 @@ if USE_SUPABASE_STORAGE:
             "signature_version": "s3v4",
         },
     }
-elif USE_R2_STORAGE:
-    STORAGES["default"] = {
-        "BACKEND": "storages.backends.s3.S3Storage",
-        "OPTIONS": {
-            "access_key": R2_ACCESS_KEY_ID,
-            "secret_key": R2_SECRET_ACCESS_KEY,
-            "bucket_name": R2_BUCKET_NAME,
-            "endpoint_url": f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
-            "region_name": "auto",
-            "default_acl": None,
-            "querystring_auth": True,
-            "file_overwrite": False,
-            "addressing_style": "path",
-            "signature_version": "s3v4",
-        },
-    }
 MAX_STORAGE_BYTES = 800 * 1024 * 1024
 PRIVATE_UPLOAD_ROOT = BASE_DIR / "private_uploads"
 MEDIA_ROOT = PRIVATE_UPLOAD_ROOT
-FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
-DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 25 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 32 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "dashboard"
