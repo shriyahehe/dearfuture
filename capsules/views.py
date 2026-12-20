@@ -199,7 +199,7 @@ def memory_create(request, pk):
     if not uploads_enabled:
         form.fields.pop("file", None)
         if request.method == "POST" and request.FILES.get("file"):
-            form.add_error(None, "Photo and audio uploads are temporarily paused.")
+            form.add_error(None, "Photo, audio and video uploads are temporarily paused.")
     if request.method == "POST" and form.is_valid():
         memory = form.save(commit=False)
         memory.capsule = c
