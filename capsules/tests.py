@@ -293,7 +293,7 @@ class CapsuleNotificationTests(TestCase):
 
 class MemoryUploadValidationTests(TestCase):
     @override_settings(MAX_STORAGE_BYTES=1)
-    def test_upload_is_rejected_when_global_storage_quota_would_be_exceeded(self):
+    def test_upload_is_rejected_when_account_storage_quota_would_be_exceeded(self):
         user = User.objects.create_user(username="quota-user", password="Strong-pass-123")
         capsule = Capsule.objects.create(
             owner=user,
@@ -310,6 +310,57 @@ class MemoryUploadValidationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "800 MB storage safety limit")
         self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
+    @override_settings(MAX_STORAGE_BYTES=25)
+    def test_another_users_storage_does_not_count_toward_account_quota(self):
+        owner = User.objects.create_user(username="quota-owner", password="Strong-pass-123")
+        other = User.objects.create_user(username="other-quota-owner", password="Strong-pass-123")
+        other_capsule = Capsule.objects.create(
+            owner=other,
+            title="Other account storage",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        Memory.objects.create(capsule=other_capsule, file_size=20)
+        capsule = Capsule.objects.create(
+            owner=owner,
+            title="Independent account storage",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(owner)
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(7), content_type="audio/mpeg")
+
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "My audio", "file": upload},
+        )
+
+        self.assertRedirects(response, reverse("capsule_detail", args=[capsule.pk]))
+        saved = Memory.objects.get(capsule=capsule)
+        self.assertEqual(saved.file_size, 10)
+
+    @override_settings(MAX_STORAGE_BYTES=25)
+    def test_existing_usage_from_same_account_counts_toward_quota(self):
+        owner = User.objects.create_user(username="same-quota-owner", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=owner,
+            title="Existing account storage",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        Memory.objects.create(capsule=capsule, file_size=20)
+        self.client.force_login(owner)
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(7), content_type="audio/mpeg")
+
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Over quota", "file": upload},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "800 MB storage safety limit")
+        self.assertEqual(Memory.objects.filter(capsule=capsule).count(), 1)
 
 
     def test_admin_policy_pauses_file_uploads_but_keeps_text_memories_available(self):
