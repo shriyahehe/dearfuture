@@ -98,7 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (remaining <= 0) {
         Object.values(fields).forEach(field => { if (field) field.textContent = '00'; });
         window.clearInterval(interval);
-        const key = 'dear-future-countdown-' + (countdown.dataset.capsuleId || window.location.pathname);
+        const key = 'dear-future-countdown-' + window.location.pathname;
         let shouldRefresh = false;
         try {
           shouldRefresh = window.sessionStorage.getItem(key) !== '1';
