@@ -101,8 +101,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const key = 'dear-future-countdown-' + window.location.pathname;
         let shouldRefresh = false;
         try {
-          shouldRefresh = window.sessionStorage.getItem(key) !== '1';
-          if (shouldRefresh) window.sessionStorage.setItem(key, '1');
+          const lastRefresh = Number(window.sessionStorage.getItem(key) || 0);
+          shouldRefresh = Date.now() - lastRefresh > 5000;
+          if (shouldRefresh) window.sessionStorage.setItem(key, String(Date.now()));
         } catch (error) {
           shouldRefresh = false;
         }
