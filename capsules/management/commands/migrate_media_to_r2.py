@@ -1,6 +1,20 @@
-from django.core.management.base import BaseCommand, CommandError
+import hashlib
+
 from django.core.files.storage import default_storage
+from django.core.management.base import BaseCommand, CommandError
+
 from capsules.models import Memory
+
+
+def object_digest(storage, name):
+    digest = hashlib.sha256()
+    with storage.open(name, "rb") as stored_file:
+        while True:
+            chunk = stored_file.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class Command(BaseCommand):
@@ -20,10 +34,7 @@ class Command(BaseCommand):
         if storage.fallback is None:
             raise CommandError("Supabase credentials are required to migrate legacy media.")
 
-        total = 0
-        copied = 0
-        already_present = 0
-        removed = 0
+        total = copied = already_present = removed = 0
         failures = []
 
         memories = Memory.objects.exclude(file="").only("id", "file", "file_size").iterator()
@@ -31,8 +42,10 @@ class Command(BaseCommand):
             total += 1
             name = memory.file.name
             try:
-                if not storage.primary.exists(name):
-                    if not storage.fallback.exists(name):
+                source_exists = storage.fallback.exists(name)
+                target_exists = storage.primary.exists(name)
+                if not target_exists:
+                    if not source_exists:
                         failures.append(f"memory={memory.pk}: missing from both providers")
                         continue
                     with storage.fallback.open(name, "rb") as source:
@@ -44,24 +57,26 @@ class Command(BaseCommand):
                 else:
                     already_present += 1
 
-                source_size = (
-                    storage.fallback.size(name)
-                    if storage.fallback.exists(name)
-                    else storage.primary.size(name)
-                )
                 target_size = storage.primary.size(name)
-                if source_size != target_size:
-                    failures.append(
-                        f"memory={memory.pk}: size mismatch source={source_size} target={target_size}"
-                    )
-                    continue
                 if memory.file_size and target_size != memory.file_size:
                     failures.append(
                         f"memory={memory.pk}: database size={memory.file_size} target={target_size}"
                     )
                     continue
+                if source_exists:
+                    source_size = storage.fallback.size(name)
+                    if source_size != target_size:
+                        failures.append(
+                            f"memory={memory.pk}: size mismatch source={source_size} target={target_size}"
+                        )
+                        continue
+                    source_digest = object_digest(storage.fallback, name)
+                    target_digest = object_digest(storage.primary, name)
+                    if source_digest != target_digest:
+                        failures.append(f"memory={memory.pk}: SHA-256 mismatch")
+                        continue
 
-                if options["delete_source"] and storage.fallback.exists(name):
+                if options["delete_source"] and source_exists:
                     storage.fallback.delete(name)
                     removed += 1
             except Exception as exc:
@@ -77,4 +92,4 @@ class Command(BaseCommand):
         if failures:
             raise CommandError("Media migration incomplete. Keep Supabase credentials and source objects.")
         if not options["delete_source"]:
-            self.stdout.write("Dry-run mode: Supabase source objects were retained.")
+            self.stdout.write("Copy complete; Supabase source objects were retained.")
