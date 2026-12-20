@@ -7,6 +7,7 @@ from django.core import mail
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -640,6 +641,12 @@ class ReleaseUxRegressionTests(TestCase):
 
 
 class FeedbackPresentationContractTests(TestCase):
+    def test_500_template_renders_without_request_or_user_context(self):
+        html = render_to_string("errors/500.html")
+        self.assertIn("Something went wrong", html)
+        self.assertIn('href="/"', html)
+        self.assertNotIn("base.html", html)
+
     def test_duplicate_email_is_rendered_as_a_field_error(self):
         User.objects.create_user(
             username="existing-email",
