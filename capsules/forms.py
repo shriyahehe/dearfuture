@@ -1,6 +1,6 @@
 import os
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
@@ -31,6 +31,15 @@ class SignUpForm(UserCreationForm):
         return email
 
 
+class EmailVerificationAuthenticationForm(AuthenticationForm):
+    def confirm_login_allowed(self, user):
+        if not user.is_active:
+            raise forms.ValidationError(
+                "This account has not been verified yet. Request a new verification link below.",
+                code="inactive",
+            )
+        super().confirm_login_allowed(user)
+
 class ProfileForm(forms.ModelForm):
     email = forms.EmailField(disabled=True, help_text="Verified email address.")
 
@@ -47,6 +56,12 @@ class CapsuleForm(forms.ModelForm):
         model = Capsule
         fields = ("title", "recipient", "message", "opens_at")
         widgets = {"message": forms.Textarea(attrs={"rows": 4, "placeholder": "Why are you saving this moment?"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        local_now = timezone.localtime(timezone.now())
+        self.fields["opens_at"].widget.attrs["min"] = local_now.strftime("%Y-%m-%dT%H:%M")
+        self.fields["opens_at"].help_text = "Opening time uses India Standard Time (IST, UTC+05:30)."
 
     def clean_opens_at(self):
         value = self.cleaned_data["opens_at"]
