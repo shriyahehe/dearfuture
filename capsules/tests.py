@@ -351,6 +351,31 @@ class MemoryUploadValidationTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("file", form.errors)
 
+    def test_video_upload_accepts_exactly_25_mb(self):
+        upload = SimpleUploadedFile(
+            "clip.mp4",
+            b"\\x00\\x00\\x00\\x18ftyp" + bytes(25 * 1024 * 1024 - 8),
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video", "title": "25 MB video"}, files={"file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_video_upload_rejects_files_over_25_mb(self):
+        upload = SimpleUploadedFile(
+            "clip.mp4",
+            b"\\x00\\x00\\x00\\x18ftyp" + bytes(25 * 1024 * 1024 - 7),
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video", "title": "Large video"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Video files must be 25 MB or smaller.", form.errors["file"])
+
+    def test_video_upload_rejects_invalid_content(self):
+        upload = SimpleUploadedFile("clip.mp4", b"not a video", content_type="video/mp4")
+        form = MemoryForm(data={"kind": "video", "title": "Invalid video"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
 class AccountDeletionTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="delete-me", password="Strong-pass-123")
