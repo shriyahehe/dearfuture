@@ -83,14 +83,48 @@ document.addEventListener('DOMContentLoaded', () => {
       toggle.textContent = reveal ? 'Hide' : 'Show';
       toggle.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
       toggle.setAttribute('aria-pressed', String(reveal));
-      input.focus();
     });
   });
 
+  const confirmDialog = document.createElement('dialog');
+  confirmDialog.className = 'confirm-dialog';
+  confirmDialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
+  confirmDialog.innerHTML = '<h2 id="confirm-dialog-title">Are you sure?</h2><p></p><div class="confirm-actions"><button class="confirm-cancel" type="button">Cancel</button><button class="confirm-accept" type="button">Continue</button></div>';
+  document.body.appendChild(confirmDialog);
+  const confirmCopy = confirmDialog.querySelector('p');
+  const confirmCancel = confirmDialog.querySelector('.confirm-cancel');
+  const confirmAccept = confirmDialog.querySelector('.confirm-accept');
+  let pendingForm = null;
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', event => {
-      if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+      if (form.dataset.confirmed === 'true') {
+        delete form.dataset.confirmed;
+        return;
+      }
+      event.preventDefault();
+      if (typeof confirmDialog.showModal !== 'function') {
+        if (window.confirm(form.dataset.confirm)) form.requestSubmit();
+        return;
+      }
+      pendingForm = form;
+      confirmCopy.textContent = form.dataset.confirm;
+      confirmDialog.showModal();
+      confirmCancel.focus();
     });
+  });
+  confirmDialog.addEventListener('cancel', () => { pendingForm = null; });
+  const closeConfirmation = () => {
+    confirmDialog.close();
+    pendingForm = null;
+  };
+  confirmCancel.addEventListener('click', closeConfirmation);
+  confirmAccept.addEventListener('click', () => {
+    const form = pendingForm;
+    closeConfirmation();
+    if (form) {
+      form.dataset.confirmed = 'true';
+      form.requestSubmit();
+    }
   });
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -155,6 +189,46 @@ document.addEventListener('DOMContentLoaded', () => {
     interval = window.setInterval(update, 1000);
   });
 
+  document.querySelectorAll('[data-local-opening-time]').forEach(node => {
+    const openingTime = new Date(node.dataset.openingTime);
+    if (!Number.isFinite(openingTime.getTime())) {
+      node.hidden = true;
+      return;
+    }
+    const localTime = new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    }).format(openingTime);
+    node.textContent = 'Your local time: ' + localTime;
+  });
+
+  const capsuleReveal = document.querySelector('[data-capsule-reveal]');
+  if (capsuleReveal) {
+    const trigger = capsuleReveal.querySelector('.reveal-trigger');
+    const envelope = capsuleReveal.querySelector('.reveal-envelope-art');
+    const prompt = capsuleReveal.querySelector('.reveal-prompt');
+    const content = document.querySelector('[data-reveal-content]');
+    if (trigger && envelope && prompt && content) {
+      trigger.addEventListener('click', () => {
+        if (trigger.disabled) return;
+        envelope.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.disabled = true;
+        prompt.textContent = 'Your letter is open';
+        content.hidden = false;
+        content.classList.add('is-visible');
+        content.setAttribute('tabindex', '-1');
+        content.focus({ preventScroll: true });
+        content.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      });
+    }
+  }
+
   const memoryForm = document.querySelector('[data-memory-form]');
   if (memoryForm) {
     const kind = memoryForm.querySelector('#id_kind');
@@ -169,8 +243,8 @@ document.addEventListener('DOMContentLoaded', () => {
       note: 'Add a short note or thought.',
       link: 'Save a link you want to revisit.',
       photo: 'JPG, PNG or WEBP. Maximum 5 MB.',
-      audio: 'MP3, M4A, WAV or OGG. Maximum 5 MB.',
-      video: 'MP4, MOV or WEBM. Maximum 25 MB.'
+      audio: 'MP3, M4A, WAV or OGG. Maximum 5 MB. Add a transcript in the text field.',
+      video: 'MP4, MOV or WEBM. Maximum 25 MB. Add captions or a transcript in the text field.'
     };
     const updateMemoryFields = () => {
       const value = kind.value;
@@ -178,10 +252,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!input) return;
         const row = input.closest('p');
         if (!row) return;
-        const visible = name === 'body' ? ['letter', 'note'].includes(value)
+        const visible = name === 'body' ? ['letter', 'note', 'audio', 'video'].includes(value)
           : name === 'url' ? value === 'link'
           : ['photo', 'audio', 'video'].includes(value);
-        row.hidden = !visible && !row.querySelector('.errorlist');
+        const hasError = Boolean(row.querySelector('.errorlist'));
+        row.hidden = !visible && !hasError;
+        input.disabled = !visible;
+        if (!visible) input.value = '';
+        if (name === 'body') {
+          const label = row.querySelector('label');
+          if (label) label.textContent = ['audio', 'video'].includes(value) ? 'Transcript or captions' : 'Body';
+        }
       });
       if (help) help.textContent = helpText[value] || '';
     };
@@ -227,15 +308,6 @@ document.addEventListener('DOMContentLoaded', () => {
     landing.querySelectorAll('[data-reveal]').forEach(node => observer.observe(node));
   } else {
     landing.querySelectorAll('[data-reveal]').forEach(node => node.classList.add('is-visible'));
-  }
-
-  if (window.gsap && window.ScrollTrigger) {
-    try {
-      window.gsap.registerPlugin(window.ScrollTrigger);
-      window.gsap.from('.scroll-cue', { opacity: 0, y: 12, delay: 1, duration: .7 });
-    } catch (error) {
-      console.warn('Optional GSAP enhancement unavailable:', error);
-    }
   }
 
   if (window.VANTA && window.VANTA.FOG && window.THREE && !window.matchMedia('(max-width: 700px)').matches) {

@@ -7,6 +7,7 @@ from django.core import mail
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
@@ -108,6 +109,21 @@ class CapsuleAccessTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, "A private note")
+
+    def test_unlocked_capsule_requires_an_envelope_reveal_action(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'data-capsule-reveal')
+        self.assertContains(response, 'aria-controls="capsule-memories"')
+        self.assertContains(response, 'data-reveal-content')
+
+    def test_capsule_detail_exposes_opening_timestamp_for_local_time_display(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'data-local-opening-time')
+        self.assertContains(response, 'data-opening-time=')
 
 
 class PasswordResetTests(TestCase):
@@ -640,6 +656,12 @@ class ReleaseUxRegressionTests(TestCase):
 
 
 class FeedbackPresentationContractTests(TestCase):
+    def test_500_template_renders_without_request_or_user_context(self):
+        html = render_to_string("errors/500.html")
+        self.assertIn("Something went wrong", html)
+        self.assertIn('href="/"', html)
+        self.assertNotIn("base.html", html)
+
     def test_duplicate_email_is_rendered_as_a_field_error(self):
         User.objects.create_user(
             username="existing-email",
