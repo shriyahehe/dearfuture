@@ -1,0 +1,68 @@
+from django.conf import settings
+from django.core.files.storage import Storage
+from storages.backends.s3 import S3Storage
+
+
+class R2PrimarySupabaseFallbackStorage(Storage):
+    """Write new objects to R2 and read legacy objects from Supabase when needed."""
+
+    def __init__(self, *args, **kwargs):
+        self.primary = S3Storage(
+            access_key=settings.R2_ACCESS_KEY_ID,
+            secret_key=settings.R2_SECRET_ACCESS_KEY,
+            bucket_name=settings.R2_BUCKET_NAME,
+            endpoint_url=f"https://{settings.R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+            region_name="auto",
+            default_acl=None,
+            querystring_auth=True,
+            file_overwrite=False,
+            addressing_style="path",
+            signature_version="s3v4",
+        )
+        self.fallback = None
+        if settings.SUPABASE_S3_ACCESS_KEY_ID and settings.SUPABASE_S3_SECRET_ACCESS_KEY:
+            self.fallback = S3Storage(
+                access_key=settings.SUPABASE_S3_ACCESS_KEY_ID,
+                secret_key=settings.SUPABASE_S3_SECRET_ACCESS_KEY,
+                bucket_name=settings.SUPABASE_STORAGE_BUCKET,
+                endpoint_url=settings.SUPABASE_STORAGE_ENDPOINT,
+                region_name=settings.SUPABASE_STORAGE_REGION,
+                default_acl=None,
+                querystring_auth=True,
+                file_overwrite=False,
+                addressing_style="path",
+                signature_version="s3v4",
+            )
+
+    def _open(self, name, mode="rb"):
+        if self.primary.exists(name):
+            return self.primary.open(name, mode)
+        if self.fallback and self.fallback.exists(name):
+            return self.fallback.open(name, mode)
+        raise FileNotFoundError(name)
+
+    def _save(self, name, content):
+        return self.primary.save(name, content)
+
+    def delete(self, name):
+        if self.primary.exists(name):
+            self.primary.delete(name)
+        if self.fallback and self.fallback.exists(name):
+            self.fallback.delete(name)
+
+    def exists(self, name):
+        return self.primary.exists(name) or bool(self.fallback and self.fallback.exists(name))
+
+    def size(self, name):
+        if self.primary.exists(name):
+            return self.primary.size(name)
+        if self.fallback:
+            return self.fallback.size(name)
+        raise FileNotFoundError(name)
+
+    def url(self, name):
+        if self.primary.exists(name):
+            return self.primary.url(name)
+        if self.fallback and self.fallback.exists(name):
+            return self.fallback.url(name)
+        raise FileNotFoundError(name)
