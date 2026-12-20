@@ -573,3 +573,66 @@ class PendingMediaDeletionCommandTests(TestCase):
 
         self.assertEqual(delete_mock.call_count, 2)
         self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
+
+
+class ReleaseUxRegressionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="pending-release",
+            email="pending-release@example.com",
+            password="Strong-pass-123",
+            is_active=False,
+        )
+
+    def test_pending_account_with_correct_password_gets_verification_guidance(self):
+        response = self.client.post(reverse("login"), {
+            "username": "pending-release",
+            "password": "Strong-pass-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This account has not been verified yet.")
+        self.assertContains(response, reverse("resend_verification"))
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_wrong_password_does_not_reveal_pending_account_status(self):
+        response = self.client.post(reverse("login"), {
+            "username": "pending-release",
+            "password": "incorrect-password",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "This account has not been verified yet.")
+
+    def test_capsule_form_has_local_minimum_and_timezone_help(self):
+        user = User.objects.create_user(username="time-owner", password="Strong-pass-123")
+        self.client.force_login(user)
+        response = self.client.get(reverse("capsule_create"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "India Standard Time (IST, UTC+05:30)")
+        self.assertTrue(response.context["form"]["opens_at"].field.widget.attrs.get("min"))
+
+    def test_capsule_creation_explains_three_steps(self):
+        user = User.objects.create_user(username="progress-owner", password="Strong-pass-123")
+        self.client.force_login(user)
+        response = self.client.get(reverse("capsule_create"))
+        self.assertContains(response, "1. Details")
+        self.assertContains(response, "2. Add memories")
+        self.assertContains(response, "3. Seal")
+
+    def test_sealed_capsule_hides_cover_message_until_opening(self):
+        capsule = Capsule.objects.create(
+            owner=self.user,
+            title="Future note",
+            message="This is the cover message.",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.SEALED,
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[capsule.pk]))
+        self.assertNotContains(response, "This is the cover message.")
+        self.assertContains(response, "The contents stay private until then.")
+
+    @override_settings(DEBUG=False)
+    def test_not_found_page_uses_branded_template(self):
+        response = self.client.get("/this-page-does-not-exist/")
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, "errors/404.html")
