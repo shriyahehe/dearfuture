@@ -1,74 +1,175 @@
 # dear, future.
 
-An animated time-capsule web application built with Python, Django, PostgreSQL, server-rendered HTML, CSS and vanilla JavaScript. The project deliberately avoids React and TypeScript.
+**A little note to tomorrow.**
 
-## Current foundation
+A digital time-capsule web app for creating messages and memories that become available at a future date.
 
-- Django authentication: signup, email verification, login, password reset, verification resend and account deletion.
+[Live application](https://dearfuture-mki8.onrender.com/) · [Source code](https://github.com/shriyahehe/dearfuture)
+
+## Overview
+
+Dear Future lets people create personal capsules for their future selves. A capsule can hold a letter, note, link, photo, audio recording or video. Users can keep a capsule as a draft, seal it for a future opening date, and return when its countdown ends.
+
+The application is built with Django and server-rendered templates, with a deliberately lightweight frontend using HTML, CSS and vanilla JavaScript. It does not use React or TypeScript.
+
+## Features
+
+- Account registration, email verification, login, password reset and account deletion.
 - Personal dashboard, archive, memory universe and profile settings.
-- Create capsules with future opening dates and add letters, notes, links, photos, audio or video.
-- Draft and sealed capsule lifecycle with draft editing and reveal experience.
-- Server-side ownership and opening-time checks. Sealed memory contents are withheld until the opening time.
-- Private media uploads write to private Cloudflare R2, with legacy Supabase objects readable during migration. Files are served through an authenticated owner-checked endpoint. Photo and audio uploads are limited to 5 MB each; video uploads are limited to 25 MB. The application enforces an 800 MB aggregate upload cap.
-- Responsive editorial UI, CSS motion, floating envelope, mailbox mascot and 3D card hover tilt.
-- PostgreSQL support through DATABASE_URL, with SQLite fallback for quick local setup.
+- Create capsules with a scheduled opening date.
+- Add letters, notes, links, photos, audio and video memories.
+- Draft editing and sealed capsule lifecycle.
+- Countdown and reveal experience for capsules.
+- Server-side ownership and opening-time checks. Sealed contents are not made available early through client-side timers.
+- Private media delivery through an authenticated, owner-checked endpoint.
+- Upload validation and per-file limits: 5 MB for photos, 5 MB for audio and 25 MB for video.
+- An application-level aggregate upload cap of 800 MB per account.
+- Scheduled email reminders and capsule-ready notifications.
+- Retryable cleanup of uploaded media after account deletion.
+- Responsive interface with an editorial visual direction and custom illustrations.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    U[Browser] --> D[Django application]
+    D --> A[Authentication and capsule rules]
+    D --> DB[(PostgreSQL)]
+    D --> R2[(Private Cloudflare R2)]
+    D -. legacy read fallback .-> S[(Private Supabase Storage)]
+    G[GitHub Actions] --> N[Capsule notifications]
+    G --> C[Pending media cleanup]
+    N --> DB
+    N --> E[Brevo email API]
+    C --> DB
+    C --> R2
+    C -. legacy objects .-> S
+```
+
+### Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python, Django |
+| Frontend | Django templates, HTML, CSS, vanilla JavaScript |
+| Database | PostgreSQL (SQLite fallback for local development) |
+| Private object storage | Cloudflare R2 |
+| Legacy media fallback | Supabase Storage |
+| Transactional email | Brevo API via django-anymail |
+| Static files | WhiteNoise |
+| Hosting | Render |
+| Scheduled jobs and CI | GitHub Actions |
 
 ## Private media storage
 
-Production media writes to the private Cloudflare R2 bucket `dear-future-media`. Django uses server-side R2 S3 credentials; never expose them to browser JavaScript or commit them. Configure `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET_NAME` in Render. When R2 is configured, new uploads go only to R2. The custom storage backend can read older objects from the private Supabase bucket while migration is incomplete. Keep Supabase credentials configured until migration and verification are complete. The app-level aggregate upload cap is 800 MB and is not a provider billing hard cap. R2's documented object and upload limits are far above the app's 25 MB video limit.
+Production uploads are written to a private Cloudflare R2 bucket. The application uses server-side S3-compatible credentials; these credentials must never be exposed to browser code or committed to the repository.
 
-## Local setup
+Older media objects remain readable through a private Supabase Storage fallback while legacy references exist. The migration command copies database-referenced objects to R2 and verifies their size and SHA-256 digest. Source objects are retained by default.
 
-1. Create and activate a Python virtual environment.
-2. Install dependencies: `pip install -r requirements.txt`.
-3. Copy `.env.example` to `.env` and set a unique DJANGO_SECRET_KEY.
-4. Create a PostgreSQL database named `dear_future` and set DATABASE_URL in `.env`. Leave it unset to use SQLite locally.
-5. Run `python manage.py migrate`.
-6. Create an admin account: `python manage.py createsuperuser`.
-7. Start the app: `python manage.py runserver`.
-8. Visit `http://127.0.0.1:8000`.
+The 800 MB aggregate cap is an application limit, not a provider billing cap. Storage access remains private and is mediated by Django authorization checks.
 
-## Checks
+## Local development
 
-```powershell
+### Requirements
+
+- Python 3.12
+- pip
+- PostgreSQL for a PostgreSQL-backed local environment (optional; SQLite is used when `DATABASE_URL` is unset)
+
+### Setup
+
+```bash
+git clone https://github.com/shriyahehe/dearfuture.git
+cd dearfuture
+
+python -m venv .venv
+```
+
+Activate the environment:
+
+```bash
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+```
+
+Install dependencies and configure the environment:
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Set a unique `DJANGO_SECRET_KEY` in `.env`. For PostgreSQL, set `DATABASE_URL`; leave it unset to use the local SQLite database.
+
+Apply migrations and start the development server:
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+Open http://127.0.0.1:8000.
+
+## Environment configuration
+
+The full variable list is in [`.env.example`](.env.example).
+
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Django signing key |
+| `DJANGO_DEBUG` | Debug mode; set to `False` in production |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated allowed hostnames |
+| `CSRF_TRUSTED_ORIGINS` | Trusted HTTPS origins |
+| `DATABASE_URL` | PostgreSQL connection URL; optional locally |
+| `DJANGO_EMAIL_BACKEND` | Email backend; Brevo in production |
+| `DEFAULT_FROM_EMAIL` | Verified sender address |
+| `BREVO_API_KEY` | Brevo API credential |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` | Private Cloudflare R2 access |
+| `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY` | Legacy private Supabase media fallback |
+
+Never commit real credentials. Keep storage credentials on the server only.
+
+## Tests and maintenance
+
+Run Django's system checks and test suite:
+
+```bash
 python manage.py check
 python manage.py test
 ```
 
-## UI direction
+GitHub Actions runs the Django test suite on repository changes. Additional manual workflows support production migrations and the one-time Supabase-to-R2 media migration.
 
-The visual system uses Concert One for display headings, Nunito for body text, a warm cream/ink/coral/violet palette, floating CSS illustrations, 3D card tilt and reduced-motion support. The goal is a UI-intensive, scroll-led product experience. GSAP ScrollTrigger and Vanta.js will be introduced as a dedicated motion layer after the full page system is integrated.
+The scheduled capsule-maintenance workflow runs every 15 minutes. It sends due notifications and retries pending media deletions. Its repository secrets must be configured for the workflow to operate:
 
-## Production deployment
+- `DJANGO_SECRET_KEY`
+- `DATABASE_URL`
+- `BREVO_API_KEY`
+- `DEFAULT_FROM_EMAIL`
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `SUPABASE_S3_ACCESS_KEY_ID`
+- `SUPABASE_S3_SECRET_ACCESS_KEY`
 
-The repository includes a Render Blueprint (render.yaml) and build script (build.sh). The intended free-tier setup is:
+The notification command records delivery timestamps to avoid routine duplicate sends. Delivery is at-least-once if a process stops after the email provider accepts a message but before the database transaction commits.
 
-- Render Free for the Django web service. Expect cold starts after idle periods; do not use the free service for an availability-critical launch.
-- Supabase Free for PostgreSQL. Free projects have limited storage and can pause after inactivity. Use the connection string with SSL enabled.
-- Brevo transactional email through its HTTPS API using django-anymail. Do not use SMTP from Render Free because outbound SMTP ports are blocked.
-- A private Cloudflare R2 bucket for uploaded photos, audio and video. Django uses server-side S3 credentials and streams each file only after checking the authenticated owner and capsule opening state. Supabase Storage remains a temporary read fallback for legacy objects.
+## Deployment
 
-### Render setup
+The application is deployed at [dearfuture-mki8.onrender.com](https://dearfuture-mki8.onrender.com/).
 
-1. Create a Supabase project and copy its PostgreSQL connection string.
-2. Create a Brevo account, verify the sender address, and generate a Brevo API v3 key.
-3. Create a private Cloudflare R2 bucket named dear-future-media. Configure its bucket-scoped Object Read & Write S3 credentials in Render. Set the R2 bucket's maximum object size to at least 25 MB. Keep credentials server-side.
-4. In Render, create or configure the web service from this repository and select the feature/live-capsule-countdown branch while it remains the deployment branch.
-5. Set DATABASE_URL, DEFAULT_FROM_EMAIL, BREVO_API_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET_NAME. Keep legacy Supabase S3 credentials until media migration is complete. Keep DJANGO_SECRET_KEY generated by Render.
-6. Deploy and verify /health/, signup verification, password reset, private file upload/retrieval for photo, audio and video, sealed-file access, and account deletion before inviting users.
+The repository includes [`render.yaml`](render.yaml) and [`build.sh`](build.sh) for Render configuration. Production uses Render for the Django service, PostgreSQL for persistent application data, Brevo for transactional email and private Cloudflare R2 for uploaded media.
 
-The notification GitHub Actions workflow runs every 15 minutes after it is present on the repository's default branch. Add these GitHub Actions repository secrets before enabling it: DJANGO_SECRET_KEY, DATABASE_URL, BREVO_API_KEY, and DEFAULT_FROM_EMAIL. The workflow can also be run manually.
+The Render free web service may sleep after inactivity and can take time to wake. It is suitable for a low-cost demonstration, not an availability-critical service. Production credentials and environment values are configured in the hosting and GitHub settings, not stored in this repository.
 
-Never commit production credentials or use a public R2 bucket for private capsule memories. Keep a separate database export/backup process: the free Supabase plan does not include automatic backups.
+## Current scope
 
-## Scheduled notifications
+Dear Future is a deployed MVP and portfolio project. It has automated Django tests and production workflows for notifications, migrations and media cleanup. It is not presented as a certified high-availability service. Before handling sensitive or high-volume user data, additional work such as independent security review, monitoring, backup/restore drills, abuse controls and accessibility testing would be appropriate.
 
-Run `python manage.py send_capsule_notifications` periodically (for example, every 15 minutes through the hosting platform's scheduler). It sends one reminder within 24 hours of opening and one ready notification after opening. The command uses database timestamps to avoid routine duplicate sends. Delivery is at-least-once if a process crashes after sending but before the database commit.
+---
 
-## Production work still required
-
-This is an MVP foundation, not a production-certified service. Configure a real transactional email provider, a shared rate-limit/cache backend, private object storage, database backups, error monitoring, malware scanning, accessibility review and deployment hardening. Configure DEBUG=False, a strong secret, correct hosts, HTTPS, secure cookies and trusted proxy settings. Test scheduled jobs and email delivery in the deployed environment.
-
-The default email backend prints messages to the server console. It does not deliver to real inboxes. Set DJANGO_EMAIL_BACKEND=anymail.backends.brevo.EmailBackend, DEFAULT_FROM_EMAIL and BREVO_API_KEY before launch.
-
-Private uploads must never be moved into a public media directory or exposed based only on client-side timers.
+Built as a personal project with Django, Python and a little hope for tomorrow.
