@@ -149,3 +149,23 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 @media(prefers-reduced-motion:reduce){
   .flash.error,.flash.warning,.errorlist{animation:none}
 }
+
+
+.password-field{position:relative}
+.panel .password-field input{padding-right:76px}
+.password-toggle{
+  position:absolute;
+  top:50%;
+  right:9px;
+  transform:translateY(-50%);
+  border:0;
+  border-radius:8px;
+  padding:7px 10px;
+  background:transparent;
+  color:var(--violet);
+  font-size:12px;
+  font-weight:900;
+  cursor:pointer;
+}
+.password-toggle:hover{background:#7868e615}
+.password-toggle:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
