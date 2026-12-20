@@ -619,14 +619,15 @@ class ReleaseUxRegressionTests(TestCase):
         self.assertContains(response, "3. Seal")
 
     def test_sealed_capsule_hides_cover_message_until_opening(self):
+        owner = User.objects.create_user(username="sealed-owner", password="Strong-pass-123")
         capsule = Capsule.objects.create(
-            owner=self.user,
+            owner=owner,
             title="Future note",
             message="This is the cover message.",
             opens_at=timezone.now() + timedelta(days=2),
             status=Capsule.Status.SEALED,
         )
-        self.client.force_login(self.user)
+        self.client.force_login(owner)
         response = self.client.get(reverse("capsule_detail", args=[capsule.pk]))
         self.assertNotContains(response, "This is the cover message.")
         self.assertContains(response, "The contents stay private until then.")
