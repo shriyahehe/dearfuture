@@ -1,1 +1,28 @@
-{% extends "base.html" %}{% block title %}Something went wrong · dear, future.{% endblock %}{% block content %}<section class="formwrap"><div class="eyebrow">A SMALL INTERRUPTION</div><h1>We'll be<br>back <em>soon.</em></h1><p class="lead">Something went wrong while loading this page. Please try again in a moment.</p><a class="btn" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'home' %}{% endif %}">Back to dear, future.</a></section>{% endblock %}
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#fff8ee">
+  <title>Something went wrong · dear, future.</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#fff8ee;color:#17132f;font-family:Arial,sans-serif}
+    main{width:min(640px,100%);padding:clamp(24px,6vw,54px);border:1px solid rgba(23,19,47,.12);border-radius:22px;background:#fffdf8;box-shadow:0 24px 70px rgba(42,30,75,.12)}
+    .eyebrow{margin:0 0 18px;color:#6250c4;font-size:12px;font-weight:800;letter-spacing:2px}
+    h1{margin:0 0 20px;font-size:clamp(48px,8vw,76px);line-height:.98}
+    h1 em{color:#e85a5a;font-style:normal}
+    p{max-width:480px;color:#625d73;font-size:17px;line-height:1.7}
+    a{display:inline-block;margin-top:12px;padding:14px 22px;border-radius:999px;background:#17132f;color:#fff;text-decoration:none;font-weight:800}
+    a:focus-visible{outline:3px solid #6250c4;outline-offset:4px}
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">A SMALL INTERRUPTION</p>
+    <h1>We'll be<br>back <em>soon.</em></h1>
+    <p>Something went wrong while loading this page. Please try again in a moment.</p>
+    <a href="/">Back to dear, future.</a>
+  </main>
+</body>
+</html>
