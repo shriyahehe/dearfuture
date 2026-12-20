@@ -84,12 +84,15 @@ class CapsuleAccessTests(TestCase):
         self.capsule.save(update_fields=["opens_at"])
         Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.PHOTO, title="A saved moment", file="owner/1/photo.jpg")
         Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.AUDIO, title="A voice note", file="owner/1/audio.mp3")
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.VIDEO, title="A saved video", file="owner/1/video.mp4")
         self.client.force_login(self.user)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, '<img class="memory-photo"', html=False)
         self.assertContains(response, '<audio class="memory-audio" controls', html=False)
+        self.assertContains(response, '<video class="memory-video" controls', html=False)
         self.assertContains(response, "A saved moment")
         self.assertContains(response, "A voice note")
+        self.assertContains(response, "A saved video")
 
     def test_unlocked_capsule_uses_reveal_layout(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
@@ -307,7 +310,7 @@ class MemoryUploadValidationTests(TestCase):
         get_response = self.client.get(reverse("memory_create", args=[capsule.pk]))
         self.assertEqual(get_response.status_code, 200)
         self.assertNotContains(get_response, 'name="file"')
-        self.assertContains(get_response, "Photo and audio uploads are temporarily paused")
+        self.assertContains(get_response, "Photo, audio and video uploads are temporarily paused")
 
         upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
         post_response = self.client.post(
@@ -315,7 +318,7 @@ class MemoryUploadValidationTests(TestCase):
             {"kind": "audio", "title": "Blocked audio", "file": upload},
         )
         self.assertEqual(post_response.status_code, 200)
-        self.assertContains(post_response, "Photo and audio uploads are temporarily paused")
+        self.assertContains(post_response, "Photo, audio and video uploads are temporarily paused")
         self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
 
         text_response = self.client.post(
@@ -343,11 +346,36 @@ class MemoryUploadValidationTests(TestCase):
         )
         form = MemoryForm(data={"kind": "audio", "title": "Oversized audio"}, files={"file": upload})
         self.assertFalse(form.is_valid())
-        self.assertIn("Files must be 5 MB or smaller.", form.errors["file"])
+        self.assertIn("Audio files must be 5 MB or smaller.", form.errors["file"])
 
     def test_photo_with_image_extension_but_invalid_content_is_rejected(self):
         upload = SimpleUploadedFile("fake.jpg", b"not an image", content_type="image/jpeg")
         form = MemoryForm(data={"kind": "photo", "title": "Fake"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_video_upload_accepts_exactly_25_mb(self):
+        upload = SimpleUploadedFile(
+            "clip.mp4",
+            b"\x00\x00\x00\x18ftyp" + bytes(25 * 1024 * 1024 - 8),
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video", "title": "25 MB video"}, files={"file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_video_upload_rejects_files_over_25_mb(self):
+        upload = SimpleUploadedFile(
+            "clip.mp4",
+            b"\x00\x00\x00\x18ftyp" + bytes(25 * 1024 * 1024 - 7),
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video", "title": "Large video"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Video files must be 25 MB or smaller.", form.errors["file"])
+
+    def test_video_upload_rejects_invalid_content(self):
+        upload = SimpleUploadedFile("clip.mp4", b"not a video", content_type="video/mp4")
+        form = MemoryForm(data={"kind": "video", "title": "Invalid video"}, files={"file": upload})
         self.assertFalse(form.is_valid())
         self.assertIn("file", form.errors)
 

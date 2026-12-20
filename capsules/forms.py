@@ -6,7 +6,9 @@ from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 from .models import Capsule, Memory
 
-MAX_UPLOAD_FILE_BYTES = 5 * 1024 * 1024
+PHOTO_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+AUDIO_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+VIDEO_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
 class SignUpForm(UserCreationForm):
@@ -66,38 +68,58 @@ class MemoryForm(forms.ModelForm):
         uploaded = data.get("file")
         kind = data.get("kind")
         if uploaded:
-            if uploaded.size > MAX_UPLOAD_FILE_BYTES:
-                self.add_error("file", "Files must be 5 MB or smaller.")
-            ext = os.path.splitext(uploaded.name)[1].lower()
-            allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp3", ".m4a", ".wav", ".ogg"}
-            if ext not in allowed:
-                self.add_error("file", "Use JPG, PNG, WEBP, MP3, M4A, WAV or OGG.")
-            elif kind == "photo":
-                try:
+            limits = {
+                "photo": (PHOTO_MAX_UPLOAD_BYTES, "5 MB"),
+                "audio": (AUDIO_MAX_UPLOAD_BYTES, "5 MB"),
+                "video": (VIDEO_MAX_UPLOAD_BYTES, "25 MB"),
+            }
+            extensions = {
+                "photo": {".jpg", ".jpeg", ".png", ".webp"},
+                "audio": {".mp3", ".m4a", ".wav", ".ogg"},
+                "video": {".mp4", ".mov", ".webm"},
+            }
+            if kind not in limits:
+                self.add_error("kind", "Choose Photo, Audio or Video for an attachment.")
+            else:
+                max_bytes, limit_label = limits[kind]
+                if uploaded.size > max_bytes:
+                    self.add_error("file", f"{kind.title()} files must be {limit_label} or smaller.")
+                ext = os.path.splitext(uploaded.name)[1].lower()
+                if ext not in extensions[kind]:
+                    self.add_error("file", f"Use a supported {kind} file format.")
+                elif kind == "photo":
+                    try:
+                        uploaded.seek(0)
+                        image = Image.open(uploaded)
+                        if image.format not in {"JPEG", "PNG", "WEBP"}:
+                            raise UnidentifiedImageError
+                        image.verify()
+                    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+                        self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
+                    finally:
+                        uploaded.seek(0)
+                elif kind == "audio":
                     uploaded.seek(0)
-                    image = Image.open(uploaded)
-                    if image.format not in {"JPEG", "PNG", "WEBP"}:
-                        raise UnidentifiedImageError
-                    image.verify()
-                except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-                    self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
-                finally:
+                    header = uploaded.read(16)
                     uploaded.seek(0)
-            elif kind == "audio":
-                uploaded.seek(0)
-                header = uploaded.read(16)
-                uploaded.seek(0)
-                valid_audio = (
-                    header.startswith(b"ID3")
-                    or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
-                    or header.startswith(b"RIFF") and header[8:12] == b"WAVE"
-                    or header.startswith(b"OggS")
-                    or len(header) >= 8 and header[4:8] == b"ftyp"
-                )
-                if not valid_audio:
-                    self.add_error("file", "The uploaded file does not contain a supported audio format.")
-            if kind not in ("photo", "audio"):
-                self.add_error("kind", "Choose Photo or Audio for an attachment.")
+                    valid_audio = (
+                        header.startswith(b"ID3")
+                        or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
+                        or header.startswith(b"RIFF") and header[8:12] == b"WAVE"
+                        or header.startswith(b"OggS")
+                        or len(header) >= 8 and header[4:8] == b"ftyp"
+                    )
+                    if not valid_audio:
+                        self.add_error("file", "The uploaded file does not contain a supported audio format.")
+                elif kind == "video":
+                    uploaded.seek(0)
+                    header = uploaded.read(16)
+                    uploaded.seek(0)
+                    valid_video = (
+                        len(header) >= 8 and header[4:8] == b"ftyp"
+                    ) or header.startswith(bytes.fromhex("1A45DFA3"))
+                    if not valid_video:
+                        self.add_error("file", "The uploaded file does not contain a supported MP4, MOV or WebM video.")
         if kind == "link" and not data.get("url"):
             self.add_error("url", "Add a URL.")
         if kind == "letter" and not data.get("body"):
