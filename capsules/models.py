@@ -38,6 +38,7 @@ class Memory(models.Model):
         LINK = "link", "Link"
         PHOTO = "photo", "Photo"
         AUDIO = "audio", "Audio"
+        VIDEO = "video", "Video"
     capsule = models.ForeignKey(Capsule, on_delete=models.CASCADE, related_name="memories")
     kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.NOTE)
     title = models.CharField(max_length=120, blank=True)
