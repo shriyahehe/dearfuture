@@ -12,3 +12,6 @@ urlpatterns = [
     path("accounts/resend-verification/", views.resend_verification, name="resend_verification"),
     path("", include("capsules.urls")),
 ]
+
+handler404 = "capsules.views.custom_404"
+handler500 = "capsules.views.custom_500"
