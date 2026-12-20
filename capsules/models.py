@@ -60,3 +60,19 @@ class UploadPolicy(models.Model):
 
     def __str__(self):
         return "File uploads enabled" if self.uploads_enabled else "File uploads paused"
+
+
+class PendingMediaDeletion(models.Model):
+    """Durable retry queue for remote objects whose owning records were deleted."""
+
+    file_name = models.CharField(max_length=1024, unique=True)
+    attempts = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Pending media deletion: {self.file_name}"
