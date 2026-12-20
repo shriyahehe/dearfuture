@@ -33,7 +33,8 @@ document.addEventListener('DOMContentLoaded', () => {
       feedback.setAttribute('aria-live', 'polite');
       feedback.id = check.id + '-feedback';
       input.insertAdjacentElement('afterend', feedback);
-      input.setAttribute('aria-describedby', feedback.id);
+      const describedBy = input.getAttribute('aria-describedby');
+      input.setAttribute('aria-describedby', [describedBy, feedback.id].filter(Boolean).join(' '));
 
       const validate = () => {
         const message = check.validate(input.value);
@@ -78,6 +79,86 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       card.addEventListener('pointerleave', () => { card.style.transform = ''; });
     });
+  }
+
+
+  document.querySelectorAll('[data-countdown]').forEach(countdown => {
+    const target = new Date(countdown.dataset.countdown).getTime();
+    if (!Number.isFinite(target)) return;
+    const fields = {
+      days: countdown.querySelector('[data-days]'),
+      hours: countdown.querySelector('[data-hours]'),
+      minutes: countdown.querySelector('[data-minutes]'),
+      seconds: countdown.querySelector('[data-seconds]')
+    };
+    let interval;
+    const pad = value => String(value).padStart(2, '0');
+    const update = () => {
+      const remaining = target - Date.now();
+      if (remaining <= 0) {
+        Object.values(fields).forEach(field => { if (field) field.textContent = '00'; });
+        window.clearInterval(interval);
+        const key = 'dear-future-countdown-' + window.location.pathname;
+        let shouldRefresh = false;
+        try {
+          const lastRefresh = Number(window.sessionStorage.getItem(key) || 0);
+          shouldRefresh = Date.now() - lastRefresh > 5000;
+          if (shouldRefresh) window.sessionStorage.setItem(key, String(Date.now()));
+        } catch (error) {
+          shouldRefresh = false;
+        }
+        if (shouldRefresh) {
+          window.location.reload();
+        } else {
+          const notice = document.createElement('span');
+          notice.className = 'countdown-note';
+          notice.textContent = 'Opening time reached. Refresh to check whether this capsule is ready.';
+          countdown.appendChild(notice);
+        }
+        return;
+      }
+      const total = Math.floor(remaining / 1000);
+      if (fields.days) fields.days.textContent = pad(Math.floor(total / 86400));
+      if (fields.hours) fields.hours.textContent = pad(Math.floor((total % 86400) / 3600));
+      if (fields.minutes) fields.minutes.textContent = pad(Math.floor((total % 3600) / 60));
+      if (fields.seconds) fields.seconds.textContent = pad(total % 60);
+    };
+    update();
+    interval = window.setInterval(update, 1000);
+  });
+
+  const memoryForm = document.querySelector('[data-memory-form]');
+  if (memoryForm) {
+    const kind = memoryForm.querySelector('#id_kind');
+    const help = memoryForm.querySelector('[data-memory-help]');
+    const fields = {
+      body: memoryForm.querySelector('#id_body'),
+      url: memoryForm.querySelector('#id_url'),
+      file: memoryForm.querySelector('#id_file')
+    };
+    const helpText = {
+      letter: 'Write the letter you want your future self to read.',
+      note: 'Add a short note or thought.',
+      link: 'Save a link you want to revisit.',
+      photo: 'JPG, PNG or WEBP. Maximum 5 MB.',
+      audio: 'MP3, M4A, WAV or OGG. Maximum 5 MB.',
+      video: 'MP4, MOV or WEBM. Maximum 25 MB.'
+    };
+    const updateMemoryFields = () => {
+      const value = kind.value;
+      Object.entries(fields).forEach(([name, input]) => {
+        if (!input) return;
+        const row = input.closest('p');
+        if (!row) return;
+        const visible = name === 'body' ? ['letter', 'note'].includes(value)
+          : name === 'url' ? value === 'link'
+          : ['photo', 'audio', 'video'].includes(value);
+        row.hidden = !visible && !row.querySelector('.errorlist');
+      });
+      if (help) help.textContent = helpText[value] || '';
+    };
+    kind.addEventListener('change', updateMemoryFields);
+    updateMemoryFields();
   }
 
   const landing = document.querySelector('[data-landing]');

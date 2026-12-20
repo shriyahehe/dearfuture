@@ -1,1 +1,16 @@
-{% extends "base.html" %}{% block content %}<section class="formwrap"><div class="eyebrow">WELCOME BACK</div><h1>Your past self<br>left you something.</h1><form method="post" class="panel">{% csrf_token %}{{ form.as_p }}<button class="btn wide">Log in</button></form><p><a href="{% url 'password_reset' %}">Forgot your password?</a></p><p>New here? <a href="{% url 'signup' %}">Make an account</a></p></section>{% endblock %}
+{% extends "base.html" %}
+{% block title %}Log in · dear, future.{% endblock %}
+{% block content %}
+<section class="formwrap">
+  <div class="eyebrow">WELCOME BACK</div>
+  <h1>Your past self<br>left you something.</h1>
+  <form method="post" class="panel">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn wide" type="submit">Log in</button>
+  </form>
+  <p><a href="{% url 'resend_verification' %}">Need a verification link?</a></p>
+  <p><a href="{% url 'password_reset' %}">Forgot your password?</a></p>
+  <p>New here? <a href="{% url 'signup' %}">Make an account</a></p>
+</section>
+{% endblock %}

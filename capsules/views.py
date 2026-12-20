@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
+from django.contrib.auth.views import LoginView
 from django.db import connection, transaction, DatabaseError
 from django.db.models import Sum
 from django.contrib.auth.models import User
@@ -19,10 +20,12 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
-from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm
+from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm, EmailVerificationAuthenticationForm
 from .models import Capsule, Memory, PendingMediaDeletion, UploadPolicy
 
 logger = logging.getLogger(__name__)
+
+login_view = LoginView.as_view(authentication_form=EmailVerificationAuthenticationForm)
 
 def home(request):
     return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
@@ -321,3 +324,11 @@ def health_check(request):
     except DatabaseError:
         return HttpResponse("unavailable", status=503)
     return HttpResponse("ok")
+
+
+def custom_404(request, exception):
+    return render(request, "errors/404.html", status=404)
+
+
+def custom_500(request):
+    return render(request, "errors/500.html", status=500)
