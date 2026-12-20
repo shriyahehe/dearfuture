@@ -386,6 +386,28 @@ class MemoryUploadValidationTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("file", form.errors)
 
+    @patch("capsules.models.Memory.save")
+    def test_database_save_failure_cleans_up_uploaded_object(self, save_mock):
+        user = User.objects.create_user(username="rollback-user", password="Strong-pass-123")
+        capsule = Capsule.objects.create(
+            owner=user, title="Rollback test",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(user)
+        original_save = Memory.save
+        def save_then_fail(instance, *args, **kwargs):
+            original_save(instance, *args, **kwargs)
+            raise RuntimeError("simulated database failure")
+        save_mock.side_effect = save_then_fail
+        upload = SimpleUploadedFile("voice.mp3", b"ID3" + bytes(20), content_type="audio/mpeg")
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {"kind": "audio", "title": "Rollback upload", "file": upload},
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(Memory.objects.filter(capsule=capsule).exists())
+
     def test_upload_rejects_extension_that_does_not_match_memory_kind(self):
         upload = SimpleUploadedFile("clip.mp4", b"ID3" + bytes(20), content_type="audio/mpeg")
         form = MemoryForm(data={"kind": "audio", "title": "Mismatched file"}, files={"file": upload})
@@ -444,6 +466,12 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    @patch("django.db.models.fields.files.FieldFile.open", side_effect=OSError("provider unavailable"))
+    def test_storage_outage_returns_503_instead_of_server_error(self, open_mock):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 503)
 
     def test_another_user_cannot_retrieve_file(self):
         self.client.force_login(self.other)

@@ -205,14 +205,24 @@ def memory_create(request, pk):
         memory.capsule = c
         upload = form.cleaned_data.get("file") if uploads_enabled else None
         if upload:
-            with transaction.atomic():
-                list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
-                used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
-                if used_bytes + upload.size > settings.MAX_STORAGE_BYTES:
-                    form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
-                    return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
-                memory.file_size = upload.size
-                memory.save()
+            try:
+                with transaction.atomic():
+                    list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
+                    used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
+                    if used_bytes + upload.size > settings.MAX_STORAGE_BYTES:
+                        form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
+                        return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
+                    memory.file_size = upload.size
+                    memory.save()
+            except Exception:
+                if memory.file.name:
+                    try:
+                        memory.file.storage.delete(memory.file.name)
+                    except Exception:
+                        logger.exception("Failed to clean up uploaded object after database save failure.")
+                logger.exception("Memory upload failed for capsule_id=%s", c.pk)
+                form.add_error("file", "The upload could not be saved. Please try again.")
+                return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled}, status=503)
         else:
             memory.save()
         messages.success(request, "Memory tucked safely inside.")
@@ -283,8 +293,14 @@ def memory_file(request, pk):
             raise Http404()
     try:
         file_handle = memory.file.open("rb")
-    except (FileNotFoundError, OSError):
+    except FileNotFoundError:
         raise Http404()
+    except OSError:
+        logger.exception("Storage read failed for memory_id=%s", memory.pk)
+        return HttpResponse("Media storage is temporarily unavailable.", status=503)
+    except Exception:
+        logger.exception("Unexpected storage read failure for memory_id=%s", memory.pk)
+        return HttpResponse("Media storage is temporarily unavailable.", status=503)
     response = FileResponse(
         file_handle,
         content_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
