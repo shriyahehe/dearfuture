@@ -124,3 +124,48 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 .card h3{font-family:'Concert One',sans-serif;font-size:27px;margin:0 0 8px}.memory-card{opacity:1}
 
 .universe-card h3{font:25px 'Concert One',sans-serif;margin:10px 0}
+
+
+/* Consistent, accessible feedback for form errors and account notices */
+.flash.error,.flash.warning{
+  color:#a73543;
+  border-color:#d98a93;
+  background:#fff0f1;
+  animation:feedback-arrive .42s cubic-bezier(.2,.75,.25,1) both;
+}
+.errorlist{
+  margin:7px 0 0;
+  padding-left:18px;
+  color:#a73543;
+  font-size:13px;
+  font-weight:800;
+  line-height:1.5;
+  animation:feedback-arrive .42s cubic-bezier(.2,.75,.25,1) both;
+}
+@keyframes feedback-arrive{
+  from{opacity:0;transform:translateY(9px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@media(prefers-reduced-motion:reduce){
+  .flash.error,.flash.warning,.errorlist{animation:none}
+}
+
+
+.password-field{position:relative}
+.panel .password-field input{padding-right:76px}
+.password-toggle{
+  position:absolute;
+  top:50%;
+  right:9px;
+  transform:translateY(-50%);
+  border:0;
+  border-radius:8px;
+  padding:7px 10px;
+  background:transparent;
+  color:var(--violet);
+  font-size:12px;
+  font-weight:900;
+  cursor:pointer;
+}
+.password-toggle:hover{background:#7868e615}
+.password-toggle:focus-visible{outline:2px solid var(--violet);outline-offset:2px}

@@ -637,3 +637,39 @@ class ReleaseUxRegressionTests(TestCase):
         response = self.client.get("/this-page-does-not-exist/")
         self.assertEqual(response.status_code, 404)
         self.assertTemplateUsed(response, "errors/404.html")
+
+
+class FeedbackPresentationContractTests(TestCase):
+    def test_duplicate_email_is_rendered_as_a_field_error(self):
+        User.objects.create_user(
+            username="existing-email",
+            email="taken@example.com",
+            password="Strong-pass-123",
+        )
+        response = self.client.post(reverse("signup"), {
+            "username": "new-account",
+            "email": "TAKEN@example.com",
+            "password1": "Another-Strong-123",
+            "password2": "Another-Strong-123",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An account with this email already exists.")
+        self.assertContains(response, 'class="errorlist"')
+
+    def test_error_messages_are_announced_as_alerts(self):
+        user = User.objects.create_user(
+            username="feedback-owner",
+            password="Strong-pass-123",
+        )
+        self.client.force_login(user)
+        response = self.client.post(
+            reverse("account_delete"),
+            {"password": "incorrect-password"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(
+            response,
+            "Password incorrect. Your account was not deleted.",
+            status_code=400,
+        )
+        self.assertContains(response, 'role="alert"', status_code=400)
