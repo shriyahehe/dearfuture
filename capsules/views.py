@@ -324,3 +324,11 @@ def health_check(request):
     except DatabaseError:
         return HttpResponse("unavailable", status=503)
     return HttpResponse("ok")
+
+
+def custom_404(request, exception):
+    return render(request, "errors/404.html", status=404)
+
+
+def custom_500(request):
+    return render(request, "errors/500.html", status=500)
