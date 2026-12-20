@@ -193,3 +193,22 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 }
 @media(max-width:380px){.stats-combined>div{padding:12px}.stats-combined strong{font-size:30px}.stats-combined span{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.flash.error,.flash.warning,.errorlist{animation:none}}
+
+/* Capsule reveal ceremony and visitor-local opening time */
+.local-opening-time{margin:10px auto 0;color:var(--muted);font-size:13px;line-height:1.5}
+.reveal-trigger{display:flex;flex-direction:column;align-items:center;gap:18px;margin:12px auto 0;padding:16px 24px;border:0;border-radius:20px;background:transparent;color:var(--ink);cursor:pointer}
+.reveal-trigger:focus-visible{outline:3px solid var(--violet);outline-offset:5px}
+.reveal-trigger:disabled{cursor:default}
+.reveal-envelope-art{display:block;width:clamp(245px,26vw,330px);height:220px;animation:float 5s ease-in-out infinite}
+.reveal-prompt{font-size:13px;font-weight:900;letter-spacing:.2px;color:var(--violet)}
+.reveal-trigger:disabled .reveal-prompt{color:var(--muted)}
+[data-reveal-content][hidden]{display:none!important}
+[data-reveal-content].is-visible{animation:revealContent .75s cubic-bezier(.2,.75,.25,1) both}
+[data-reveal-content].is-visible .memory-card{animation:revealEnter .65s cubic-bezier(.2,.75,.25,1) both}
+[data-reveal-content].is-visible .memory-card:nth-child(2){animation-delay:.1s}
+[data-reveal-content].is-visible .memory-card:nth-child(3){animation-delay:.2s}
+[data-reveal-content].is-visible .memory-card:nth-child(4){animation-delay:.3s}
+[data-reveal-content].is-visible .memory-card:nth-child(n+5){animation-delay:.4s}
+@keyframes revealContent{from{opacity:0;translate:0 18px}to{opacity:1;translate:0 0}}
+@media(max-width:560px){.reveal-envelope-art{width:245px;height:205px}.reveal-trigger{padding:12px}}
+@media(prefers-reduced-motion:reduce){.reveal-envelope-art{animation:none!important}[data-reveal-content].is-visible,[data-reveal-content].is-visible .memory-card{animation:none!important}}
