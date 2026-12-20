@@ -667,5 +667,9 @@ class FeedbackPresentationContractTests(TestCase):
             {"password": "incorrect-password"},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertContains(response, "Password incorrect. Your account was not deleted.")
-        self.assertContains(response, 'role="alert"')
+        self.assertContains(
+            response,
+            "Password incorrect. Your account was not deleted.",
+            status_code=400,
+        )
+        self.assertContains(response, 'role="alert"', status_code=400)
