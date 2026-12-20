@@ -84,12 +84,15 @@ class CapsuleAccessTests(TestCase):
         self.capsule.save(update_fields=["opens_at"])
         Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.PHOTO, title="A saved moment", file="owner/1/photo.jpg")
         Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.AUDIO, title="A voice note", file="owner/1/audio.mp3")
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.VIDEO, title="A saved video", file="owner/1/video.mp4")
         self.client.force_login(self.user)
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, '<img class="memory-photo"', html=False)
         self.assertContains(response, '<audio class="memory-audio" controls', html=False)
+        self.assertContains(response, '<video class="memory-video" controls', html=False)
         self.assertContains(response, "A saved moment")
         self.assertContains(response, "A voice note")
+        self.assertContains(response, "A saved video")
 
     def test_unlocked_capsule_uses_reveal_layout(self):
         self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
