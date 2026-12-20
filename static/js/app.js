@@ -189,6 +189,46 @@ document.addEventListener('DOMContentLoaded', () => {
     interval = window.setInterval(update, 1000);
   });
 
+  document.querySelectorAll('[data-local-opening-time]').forEach(node => {
+    const openingTime = new Date(node.dataset.openingTime);
+    if (!Number.isFinite(openingTime.getTime())) {
+      node.hidden = true;
+      return;
+    }
+    const localTime = new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    }).format(openingTime);
+    node.textContent = 'Your local time: ' + localTime;
+  });
+
+  const capsuleReveal = document.querySelector('[data-capsule-reveal]');
+  if (capsuleReveal) {
+    const trigger = capsuleReveal.querySelector('.reveal-trigger');
+    const envelope = capsuleReveal.querySelector('.reveal-envelope-art');
+    const prompt = capsuleReveal.querySelector('.reveal-prompt');
+    const content = document.querySelector('[data-reveal-content]');
+    if (trigger && envelope && prompt && content) {
+      trigger.addEventListener('click', () => {
+        if (trigger.disabled) return;
+        envelope.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+        trigger.disabled = true;
+        prompt.textContent = 'Your letter is open';
+        content.hidden = false;
+        content.classList.add('is-visible');
+        content.setAttribute('tabindex', '-1');
+        content.focus({ preventScroll: true });
+        content.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      });
+    }
+  }
+
   const memoryForm = document.querySelector('[data-memory-form]');
   if (memoryForm) {
     const kind = memoryForm.querySelector('#id_kind');

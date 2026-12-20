@@ -110,6 +110,21 @@ class CapsuleAccessTests(TestCase):
         response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertContains(response, "A private note")
 
+    def test_unlocked_capsule_requires_an_envelope_reveal_action(self):
+        self.capsule.opens_at = timezone.now() - timedelta(minutes=1)
+        self.capsule.save(update_fields=["opens_at"])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'data-capsule-reveal')
+        self.assertContains(response, 'aria-controls="capsule-memories"')
+        self.assertContains(response, 'data-reveal-content')
+
+    def test_capsule_detail_exposes_opening_timestamp_for_local_time_display(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("capsule_detail", args=[self.capsule.pk]))
+        self.assertContains(response, 'data-local-opening-time')
+        self.assertContains(response, 'data-opening-time=')
+
 
 class PasswordResetTests(TestCase):
     def setUp(self):
