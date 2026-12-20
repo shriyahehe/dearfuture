@@ -222,7 +222,9 @@ document.addEventListener('DOMContentLoaded', () => {
         prompt.textContent = 'Your letter is open';
         content.hidden = false;
         content.classList.add('is-visible');
-        content.querySelector('h2, h3, a, button')?.focus?.();
+        content.setAttribute('tabindex', '-1');
+        content.focus({ preventScroll: true });
+        content.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
       });
     }
   }
