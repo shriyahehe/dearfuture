@@ -379,6 +379,25 @@ class MemoryUploadValidationTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("file", form.errors)
 
+
+    def test_audio_upload_rejects_invalid_content_with_supported_extension(self):
+        upload = SimpleUploadedFile("voice.mp3", b"plain text, not audio", content_type="audio/mpeg")
+        form = MemoryForm(data={"kind": "audio", "title": "Fake audio"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_upload_rejects_extension_that_does_not_match_memory_kind(self):
+        upload = SimpleUploadedFile("clip.mp4", b"ID3" + bytes(20), content_type="audio/mpeg")
+        form = MemoryForm(data={"kind": "audio", "title": "Mismatched file"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Use a supported audio file format.", form.errors["file"])
+
+    def test_video_upload_rejects_unrecognized_extension_even_with_video_signature(self):
+        upload = SimpleUploadedFile("clip.bin", b"\\x00\\x00\\x00\\x18ftyp" + bytes(20), content_type="video/mp4")
+        form = MemoryForm(data={"kind": "video", "title": "Wrong extension"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Use a supported video file format.", form.errors["file"])
+
 class AccountDeletionTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="delete-me", password="Strong-pass-123")
@@ -461,6 +480,20 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Memory.objects.filter(pk=self.memory.pk).exists())
+
+
+    def test_missing_remote_file_returns_404(self):
+        self.memory.file.name = "missing/object.png"
+        self.memory.save(update_fields=["file"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    def test_get_cannot_delete_draft_memory(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_delete", args=[self.capsule.pk, self.memory.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Memory.objects.filter(pk=self.memory.pk).exists())
 
     def test_deleting_draft_capsule_removes_its_files(self):
         stored_name = self.memory.file.name
