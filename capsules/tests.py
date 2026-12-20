@@ -441,6 +441,7 @@ class AccountDeletionTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.post(reverse("account_delete"), {"password": "Strong-pass-123"})
         self.assertTemplateUsed(response, "registration/account_deleted.html")
+        self.assertContains(response, "Uploaded media is queued for secure deletion")
         self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
         self.assertTrue(PendingMediaDeletion.objects.filter(file_name=stored_name).exists())
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
