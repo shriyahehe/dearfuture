@@ -33,17 +33,18 @@ class SignUpForm(UserCreationForm):
 
 class EmailVerificationAuthenticationForm(AuthenticationForm):
     def clean(self):
-        cleaned_data = super().clean()
-        username = self.cleaned_data.get("username")
-        password = self.cleaned_data.get("password")
-        user = User.objects.filter(username__iexact=username).first() if username else None
-        if self.errors and user and not user.is_active and password and user.check_password(password):
-            self._errors.pop("__all__", None)
-            self.add_error(None, forms.ValidationError(
-                "This account has not been verified yet. Request a new verification link below.",
-                code="inactive",
-            ))
-        return cleaned_data
+        try:
+            return super().clean()
+        except forms.ValidationError:
+            username = self.cleaned_data.get("username")
+            password = self.cleaned_data.get("password")
+            user = User.objects.filter(username__iexact=username).first() if username else None
+            if user and not user.is_active and password and user.check_password(password):
+                raise forms.ValidationError(
+                    "This account has not been verified yet. Request a new verification link below.",
+                    code="inactive",
+                )
+            raise
 
 class ProfileForm(forms.ModelForm):
     email = forms.EmailField(disabled=True, help_text="Verified email address.")
