@@ -1156,6 +1156,8 @@ class LandingDecorativeAccessibilityTests(TestCase):
 
         self.assertContains(response, 'class="float float-note note-a" aria-hidden="true"', html=False)
         self.assertContains(response, 'class="float float-note note-b" aria-hidden="true"', html=False)
+        self.assertContains(response, 'class="star star-one" aria-hidden="true"', html=False)
+        self.assertContains(response, 'class="star star-two" aria-hidden="true"', html=False)
 
 
 class LandingPerformanceRegressionTests(TestCase):
