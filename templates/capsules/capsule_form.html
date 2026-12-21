@@ -9,9 +9,10 @@
     <li aria-current="step">1. Details</li><li>2. Add memories</li><li>3. Seal</li>
   </ol>
   <p class="form-help">First, set the opening date. After creating your capsule, add memories before sealing it.</p>
-  <form method="post" class="panel">
+  <form method="post" class="panel" data-submit-state data-saving-label="Saving capsule…">
     {% csrf_token %}
     {{ form.as_p }}
+    <p class="local-schedule-time" data-local-schedule-time aria-live="polite"></p>
     <button class="btn wide" type="submit">{% if capsule %}Save changes{% else %}Create capsule{% endif %}</button>
   </form>
 </section>
