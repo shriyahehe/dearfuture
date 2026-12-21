@@ -1195,3 +1195,32 @@ class FinalReleaseRegressionTests(TestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.content, b"unavailable")
+
+
+class AuthenticationRateLimitTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_login_is_throttled_after_ten_attempts(self):
+        for _ in range(10):
+            response = self.client.post(reverse("login"), {"username": "missing", "password": "wrong"})
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(reverse("login"), {"username": "missing", "password": "wrong"})
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_is_throttled_after_five_requests(self):
+        for _ in range(5):
+            response = self.client.post(reverse("password_reset"), {"email": "unknown@example.com"})
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(reverse("password_reset"), {"email": "unknown@example.com"})
+        self.assertEqual(response.status_code, 429)
+
+    def test_verification_resend_is_throttled_without_disclosing_account_state(self):
+        for _ in range(3):
+            response = self.client.post(reverse("resend_verification"), {"email": "unknown@example.com"})
+            self.assertEqual(response.status_code, 302)
+        response = self.client.post(reverse("resend_verification"), {"email": "unknown@example.com"}, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "If an unverified account uses that address")
