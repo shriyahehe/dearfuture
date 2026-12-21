@@ -1513,7 +1513,7 @@ class MediaDeletionClaimTests(TestCase):
             locked_at=timezone.now(),
         )
         with patch("capsules.media_cleanup.default_storage.delete") as delete_mock:
-            self.assertFalse(attempt_media_deletion(item.pk))
+            self.assertIsNone(attempt_media_deletion(item.pk))
         delete_mock.assert_not_called()
         item.refresh_from_db()
         self.assertEqual(item.status, PendingMediaDeletion.Status.PROCESSING)
