@@ -1,13 +1,9 @@
-import logging
-
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Max
 from django.utils import timezone
 
 from capsules.media_cleanup import attempt_media_deletion
 from capsules.models import PendingMediaDeletion
-
-logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
