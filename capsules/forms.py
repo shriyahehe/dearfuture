@@ -1,4 +1,5 @@
 import os
+import warnings
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
@@ -116,12 +117,20 @@ class MemoryForm(forms.ModelForm):
                     self.add_error("file", f"Use a supported {kind} file format.")
                 elif kind == "photo":
                     try:
-                        uploaded.seek(0)
-                        image = Image.open(uploaded)
-                        if image.format not in {"JPEG", "PNG", "WEBP"}:
-                            raise UnidentifiedImageError
-                        image.verify()
-                    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("error", Image.DecompressionBombWarning)
+                            uploaded.seek(0)
+                            image = Image.open(uploaded)
+                            if image.format not in {"JPEG", "PNG", "WEBP"}:
+                                raise UnidentifiedImageError
+                            image.verify()
+                    except (
+                        UnidentifiedImageError,
+                        OSError,
+                        ValueError,
+                        Image.DecompressionBombError,
+                        Image.DecompressionBombWarning,
+                    ):
                         self.add_error("file", "The uploaded file is not a valid JPG, PNG or WEBP image.")
                     finally:
                         uploaded.seek(0)
