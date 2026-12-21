@@ -216,3 +216,18 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 
 .envelope-hero{border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
 .envelope-hero:focus-visible{outline:3px solid var(--lemon);outline-offset:10px}
+
+
+/* Audit 2: keep the full-bleed landing scene aligned at every viewport. */
+.landing{left:50%;width:100vw;max-width:100vw;margin-left:-50vw}
+.star{pointer-events:none}
+.star-two{top:auto;right:auto}
+.note-a{top:75px;left:0}
+.note-b{right:0;bottom:70px}
+.envelope-hero .letter{color:var(--ink)}
+.danger-action{background:#a83245;color:#fff}
+.danger-action:hover{background:#842638}
+.form-status{min-height:1.25em;margin:8px 0 0;color:var(--muted);font-size:12px}
+.local-schedule-time{margin:8px 0 0;color:var(--muted);font-size:12px}
+@media(max-width:900px){.topbar .desktop-nav{display:none!important}}
+@media(max-width:650px){.landing{left:50%;width:100vw;max-width:100vw;margin-left:-50vw}}
