@@ -33,6 +33,7 @@ class Command(BaseCommand):
             else:
                 failed += 1
 
+        pending_count = PendingMediaDeletion.objects.count()
         remaining = PendingMediaDeletion.objects.aggregate(
             max_attempts=Max("attempts")
         )["max_attempts"] or 0
@@ -48,9 +49,9 @@ class Command(BaseCommand):
         self.stdout.write(f"Objects deleted or already absent: {deleted}")
         self.stdout.write(f"Failures retained for retry: {failed}")
         self.stdout.write(
-            f"Pending queue: {PendingMediaDeletion.objects.count()} "
+            f"Pending queue: {pending_count} "
             f"(oldest age: {oldest_age}s, max attempts: {remaining})"
         )
 
-        if failed and options["fail_on_errors"]:
-            raise CommandError(f"{failed} media deletion(s) failed and remain queued.")
+        if pending_count and options["fail_on_errors"]:
+            raise CommandError(f"{pending_count} media deletion(s) remain queued.")
