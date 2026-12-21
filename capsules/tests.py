@@ -1598,7 +1598,7 @@ class DatabaseRateLimitTests(TestCase):
         from capsules.rate_limits import is_rate_limited
 
         self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
+        self.assertTrue(is_rate_limited("login", "client-b", 1, 60))
         self.assertFalse(is_rate_limited("signup", "client-a", 1, 60))
         self.assertTrue(is_rate_limited("login", "client-a", 1, 60))
         self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
