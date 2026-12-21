@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from .models import Capsule, Memory, PendingMediaDeletion, UploadPolicy
+from .models import Capsule, CapsuleNotification, Memory, PendingMediaDeletion, UploadPolicy
 from .forms import MemoryForm
 
 class DeploymentHealthCheckTests(TestCase):
@@ -277,6 +277,10 @@ class CapsuleNotificationTests(TestCase):
         call_command("send_capsule_notifications", stdout=None)
         capsule.refresh_from_db()
         self.assertIsNotNone(capsule.opened_notification_sent_at)
+        item = CapsuleNotification.objects.get(capsule=capsule)
+        self.assertEqual(item.status, CapsuleNotification.Status.SENT)
+        self.assertEqual(item.attempts, 1)
+        self.assertIsNotNone(item.sent_at)
         self.assertEqual(len(mail.outbox), 1)
         call_command("send_capsule_notifications", stdout=None)
         self.assertEqual(len(mail.outbox), 1)
@@ -306,6 +310,11 @@ class CapsuleNotificationTests(TestCase):
 
         capsule.refresh_from_db()
         self.assertIsNone(capsule.opened_notification_sent_at)
+        item = CapsuleNotification.objects.get(capsule=capsule)
+        self.assertEqual(item.status, CapsuleNotification.Status.PENDING)
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.last_error, "OSError")
+        self.assertGreater(item.next_attempt_at, timezone.now())
         send_mail_mock.assert_called_once()
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
@@ -322,9 +331,15 @@ class CapsuleNotificationTests(TestCase):
             with self.assertRaises(CommandError):
                 call_command("send_capsule_notifications")
 
+        item = CapsuleNotification.objects.get(capsule=capsule)
+        item.next_attempt_at = timezone.now() - timedelta(seconds=1)
+        item.save(update_fields=["next_attempt_at"])
         call_command("send_capsule_notifications")
         capsule.refresh_from_db()
+        item.refresh_from_db()
         self.assertIsNotNone(capsule.opened_notification_sent_at)
+        self.assertEqual(item.status, CapsuleNotification.Status.SENT)
+        self.assertEqual(item.attempts, 2)
         self.assertEqual(len(mail.outbox), 1)
 
 
@@ -1413,3 +1428,77 @@ class MalformedUploadRegressionTests(TestCase):
         self.assertIn("file", form.errors)
 
 
+
+
+class DurableNotificationOutboxTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="outbox-owner",
+            email="outbox@example.com",
+            password="Strong-pass-123",
+        )
+
+    def test_duplicate_runs_keep_one_event_per_capsule_and_type(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="One event", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        call_command("send_capsule_notifications", stdout=None)
+        self.assertEqual(
+            CapsuleNotification.objects.filter(
+                capsule=capsule,
+                notification_type=CapsuleNotification.Type.CAPSULE_READY,
+            ).count(), 1,
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_failed_delivery_waits_for_backoff_before_retry(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Backoff", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        with patch(
+            "capsules.management.commands.send_capsule_notifications.send_mail",
+            side_effect=OSError("provider unavailable"),
+        ):
+            from django.core.management.base import CommandError
+            with self.assertRaises(CommandError):
+                call_command("send_capsule_notifications")
+        call_command("send_capsule_notifications")
+        item = CapsuleNotification.objects.get(capsule=capsule)
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.status, CapsuleNotification.Status.PENDING)
+        self.assertEqual(mail.outbox, [])
+
+    def test_stale_sending_event_is_reclaimed_after_worker_crash(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Worker restart", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        item = CapsuleNotification.objects.create(
+            capsule=capsule,
+            notification_type=CapsuleNotification.Type.CAPSULE_READY,
+            status=CapsuleNotification.Status.SENDING,
+            locked_at=timezone.now() - timedelta(minutes=20),
+            attempts=1,
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        item.refresh_from_db()
+        self.assertEqual(item.status, CapsuleNotification.Status.SENT)
+        self.assertEqual(item.attempts, 2)
+
+    def test_inactive_owner_cancels_pending_event(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Inactive owner", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        item = CapsuleNotification.objects.create(
+            capsule=capsule,
+            notification_type=CapsuleNotification.Type.CAPSULE_READY,
+        )
+        call_command("send_capsule_notifications", stdout=None)
+        item.refresh_from_db()
+        self.assertEqual(item.status, CapsuleNotification.Status.CANCELLED)
