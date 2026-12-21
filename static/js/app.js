@@ -281,12 +281,6 @@ document.addEventListener('DOMContentLoaded', () => {
       envelope.setAttribute('aria-label', isOpen ? 'Close the letter' : 'Open the letter');
     };
     envelope.addEventListener('click', toggleEnvelope);
-    envelope.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        toggleEnvelope();
-      }
-    });
   }
 
   if (reduceMotion) return;
