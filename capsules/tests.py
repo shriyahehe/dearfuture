@@ -1611,7 +1611,8 @@ class SharedRateLimitCacheTests(TestCase):
     def test_rate_limit_identities_remain_isolated(self):
         from capsules.rate_limits import is_rate_limited
 
-        self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
-        self.assertTrue(is_rate_limited("login", "client-a", 1, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
+        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
+        self.assertTrue(is_rate_limited("login", "client-a", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
