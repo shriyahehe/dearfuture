@@ -746,3 +746,62 @@ class FeedbackPresentationContractTests(TestCase):
             status_code=400,
         )
         self.assertContains(response, 'role="alert"', status_code=400)
+
+class CapsuleLifecycleAtomicityTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="lifecycle-owner",
+            password="Strong-pass-123",
+        )
+        self.capsule = Capsule.objects.create(
+            owner=self.owner,
+            title="Lifecycle capsule",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(self.owner)
+
+    def test_sealing_requires_at_least_one_memory(self):
+        response = self.client.post(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.status, Capsule.Status.DRAFT)
+        self.assertIsNone(self.capsule.sealed_at)
+
+    def test_sealing_sets_status_and_timestamp_once(self):
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.NOTE, body="A note")
+        response = self.client.post(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.status, Capsule.Status.SEALED)
+        first_sealed_at = self.capsule.sealed_at
+        self.assertIsNotNone(first_sealed_at)
+
+        self.client.post(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.sealed_at, first_sealed_at)
+
+    def test_capsule_with_past_opening_time_cannot_be_sealed(self):
+        Memory.objects.create(capsule=self.capsule, kind=Memory.Kind.NOTE, body="A note")
+        Capsule.objects.filter(pk=self.capsule.pk).update(
+            opens_at=timezone.now() - timedelta(minutes=1)
+        )
+        response = self.client.post(reverse("capsule_seal", args=[self.capsule.pk]))
+        self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
+        self.capsule.refresh_from_db()
+        self.assertEqual(self.capsule.status, Capsule.Status.DRAFT)
+        self.assertIsNone(self.capsule.sealed_at)
+
+    def test_memory_cannot_be_added_to_a_sealed_capsule(self):
+        self.capsule.status = Capsule.Status.SEALED
+        self.capsule.sealed_at = timezone.now()
+        self.capsule.save(update_fields=["status", "sealed_at"])
+
+        response = self.client.post(
+            reverse("memory_create", args=[self.capsule.pk]),
+            {"kind": "note", "title": "Too late", "body": "Must remain unchanged."},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Memory.objects.filter(capsule=self.capsule).exists())
+

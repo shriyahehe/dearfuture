@@ -211,9 +211,20 @@ def memory_create(request, pk):
         memory = form.save(commit=False)
         memory.capsule = c
         upload = form.cleaned_data.get("file") if uploads_enabled else None
-        if upload:
-            try:
-                with transaction.atomic():
+        try:
+            with transaction.atomic():
+                # Serialize memory creation against sealing for this capsule.
+                c = Capsule.objects.select_for_update().get(pk=pk, owner=request.user)
+                if c.status != Capsule.Status.DRAFT:
+                    form.add_error(None, "This capsule was sealed and can no longer be edited.")
+                    return render(
+                        request,
+                        "capsules/memory_form.html",
+                        {"form": form, "capsule": c, "uploads_enabled": uploads_enabled},
+                        status=409,
+                    )
+                if upload:
+                    # The user row serializes quota checks across this user's capsules.
                     User.objects.select_for_update().get(pk=request.user.pk)
                     used_bytes = Memory.objects.filter(
                         capsule__owner=request.user
@@ -222,18 +233,22 @@ def memory_create(request, pk):
                         form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
                         return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
                     memory.file_size = upload.size
-                    memory.save()
-            except Exception:
-                if memory.file.name:
-                    try:
-                        memory.file.storage.delete(memory.file.name)
-                    except Exception:
-                        logger.exception("Failed to clean up uploaded object after database save failure.")
-                logger.exception("Memory upload failed for capsule_id=%s", c.pk)
-                form.add_error("file", "The upload could not be saved. Please try again.")
-                return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled}, status=503)
-        else:
-            memory.save()
+                memory.capsule = c
+                memory.save()
+        except Exception:
+            if memory.file.name:
+                try:
+                    memory.file.storage.delete(memory.file.name)
+                except Exception:
+                    logger.exception("Failed to clean up uploaded object after database save failure.")
+            logger.exception("Memory save failed for capsule_id=%s", c.pk)
+            form.add_error("file" if upload else None, "The memory could not be saved. Please try again.")
+            return render(
+                request,
+                "capsules/memory_form.html",
+                {"form": form, "capsule": c, "uploads_enabled": uploads_enabled},
+                status=503,
+            )
         messages.success(request, "Memory tucked safely inside.")
         return redirect("capsule_detail", pk=pk)
     return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
@@ -271,20 +286,25 @@ def capsule_delete(request, pk):
 
 @login_required
 def capsule_seal(request, pk):
-    capsule = owned(request, pk)
     if request.method != "POST":
         return redirect("capsule_detail", pk=pk)
-    if capsule.status != Capsule.Status.DRAFT:
-        messages.info(request, "Already sealed.")
-    elif not capsule.memories.exists():
-        messages.error(request, "Add at least one memory before sealing.")
-    elif capsule.opens_at <= timezone.now():
-        messages.error(request, "Choose a future opening date.")
-    else:
-        capsule.status = Capsule.Status.SEALED
-        capsule.sealed_at = timezone.now()
-        capsule.save(update_fields=["status", "sealed_at"])
-        messages.success(request, "Sealed. The contents stay closed until your chosen date.")
+    with transaction.atomic():
+        capsule = get_object_or_404(
+            Capsule.objects.select_for_update(),
+            pk=pk,
+            owner=request.user,
+        )
+        if capsule.status != Capsule.Status.DRAFT:
+            messages.info(request, "Already sealed.")
+        elif not capsule.memories.exists():
+            messages.error(request, "Add at least one memory before sealing.")
+        elif capsule.opens_at <= timezone.now():
+            messages.error(request, "Choose a future opening date.")
+        else:
+            capsule.status = Capsule.Status.SEALED
+            capsule.sealed_at = timezone.now()
+            capsule.save(update_fields=["status", "sealed_at"])
+            messages.success(request, "Sealed. The contents stay closed until your chosen date.")
     return redirect("capsule_detail", pk=pk)
 
 @login_required
