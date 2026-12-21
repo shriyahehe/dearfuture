@@ -1253,6 +1253,47 @@ class AuthenticationRateLimitTests(TestCase):
         response = self.client.post(reverse("password_reset"), {"email": "unknown@example.com"})
         self.assertEqual(response.status_code, 429)
 
+    def test_login_has_an_independent_per_ip_limit(self):
+        for index in range(30):
+            response = self.client.post(
+                reverse("login"),
+                {"username": "different-user-{}".format(index), "password": "wrong"},
+            )
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(
+            reverse("login"),
+            {"username": "another-user", "password": "wrong"},
+        )
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_has_an_independent_per_ip_limit(self):
+        for index in range(20):
+            response = self.client.post(
+                reverse("password_reset"),
+                {"email": "different-{}@example.com".format(index)},
+            )
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(
+            reverse("password_reset"),
+            {"email": "another@example.com"},
+        )
+        self.assertEqual(response.status_code, 429)
+
+    def test_verification_resend_has_an_independent_per_ip_limit(self):
+        for index in range(10):
+            response = self.client.post(
+                reverse("resend_verification"),
+                {"email": "different-{}@example.com".format(index)},
+            )
+            self.assertEqual(response.status_code, 302)
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": "another@example.com"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertContains(response, "If an unverified account uses that address", status_code=200)
+
     def test_verification_resend_is_throttled_without_disclosing_account_state(self):
         for _ in range(3):
             response = self.client.post(reverse("resend_verification"), {"email": "unknown@example.com"})
