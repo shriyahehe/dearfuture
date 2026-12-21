@@ -728,7 +728,7 @@ class ReleaseUxRegressionTests(TestCase):
         self.client.force_login(user)
         response = self.client.get(reverse("capsule_create"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "device&#x27;s local timezone")
+        self.assertContains(response, "device's local timezone")
         self.assertTrue(response.context["form"]["opens_at"].field.widget.attrs.get("min"))
 
     def test_capsule_creation_explains_three_steps(self):
