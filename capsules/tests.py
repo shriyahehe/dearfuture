@@ -6,6 +6,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import Model
 from django.test import TestCase, override_settings
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -462,7 +463,7 @@ class MemoryUploadValidationTests(TestCase):
             status=Capsule.Status.DRAFT,
         )
         self.client.force_login(user)
-        original_save = Memory.save
+        original_save = Model.save
         def save_then_fail(instance, *args, **kwargs):
             original_save(instance, *args, **kwargs)
             raise RuntimeError("simulated database failure")
@@ -1088,11 +1089,12 @@ class AuthenticationLifecycleRegressionTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
 
         reset_path = mail.outbox[0].body.split("http://testserver", 1)[1].split()[0]
-        confirm = self.client.get(reset_path)
+        confirm = self.client.get(reset_path, follow=True)
         self.assertEqual(confirm.status_code, 200)
         self.assertContains(confirm, "Save new password")
+        confirm_path = confirm.request["PATH_INFO"]
 
-        response = self.client.post(reset_path, {
+        response = self.client.post(confirm_path, {
             "new_password1": "New-Strong-456",
             "new_password2": "New-Strong-456",
         })
