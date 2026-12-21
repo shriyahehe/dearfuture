@@ -304,19 +304,32 @@ document.addEventListener('DOMContentLoaded', () => {
     landing.querySelectorAll('[data-reveal]').forEach(node => node.classList.add('is-visible'));
   }
 
-  if (window.VANTA && window.VANTA.FOG && window.THREE && !window.matchMedia('(max-width: 700px)').matches) {
-    try {
-      const effect = window.VANTA.FOG({
-        el: '#vanta-scene', THREE: window.THREE,
-        mouseControls: true, touchControls: false, gyroControls: false,
-        minHeight: 200, minWidth: 200, highlightColor: 0xff9b9b,
-        midtoneColor: 0x7868e6, lowlightColor: 0x17132f,
-        baseColor: 0x17132f, blurFactor: 0.55, speed: 0.65, zoom: 0.75
+  if (!reduceMotion && !window.matchMedia('(max-width: 700px)').matches) {
+    const loadScript = src => new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = resolve;
+      document.head.appendChild(script);
+    });
+
+    loadScript('https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js')
+      .then(() => loadScript('https://cdn.jsdelivr.net/npm/vanta@0.5.24/dist/vanta.fog.min.js'))
+      .then(() => {
+        if (!window.VANTA || !window.VANTA.FOG || !window.THREE) return;
+        try {
+          const effect = window.VANTA.FOG({
+            el: '#vanta-scene', THREE: window.THREE,
+            mouseControls: true, touchControls: false, gyroControls: false,
+            minHeight: 200, minWidth: 200, highlightColor: 0xff9b9b,
+            midtoneColor: 0x7868e6, lowlightColor: 0x17132f,
+            baseColor: 0x17132f, blurFactor: 0.55, speed: 0.65, zoom: 0.75
+          });
+          window.addEventListener('pagehide', () => effect.destroy(), { once: true });
+        } catch (error) {
+          document.querySelector('#vanta-scene')?.remove();
+          console.warn('Optional Vanta background unavailable:', error);
+        }
       });
-      window.addEventListener('pagehide', () => effect.destroy(), { once: true });
-    } catch (error) {
-      document.querySelector('#vanta-scene')?.remove();
-      console.warn('Optional Vanta background unavailable:', error);
-    }
   }
 });
