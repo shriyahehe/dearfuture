@@ -1,6 +1,8 @@
-"""Read-only production checks for the deployed dear, future. service."""
+"""Read-only production checks for the deployed dear, future."""
 
 import os
+import sys
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -26,6 +28,9 @@ def check_public_endpoints(base_url):
 
 
 def check_django():
+    # Running a file under scripts/ puts that directory, not the repository
+    # root, on sys.path. Django's config package lives at the repository root.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
     import django
 
