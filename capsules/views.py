@@ -295,34 +295,39 @@ def memory_create(request, pk):
 
 @login_required
 def memory_delete(request, pk, memory_pk):
-    capsule = get_object_or_404(Capsule, pk=pk, owner=request.user)
-    memory = get_object_or_404(Memory, pk=memory_pk, capsule=capsule)
     if request.method != "POST":
         return HttpResponseForbidden("POST required")
-    if capsule.status != Capsule.Status.DRAFT:
-        messages.error(request, "Memories cannot be removed from a sealed capsule.")
-    else:
-        with transaction.atomic():
+    with transaction.atomic():
+        capsule = get_object_or_404(
+            Capsule.objects.select_for_update(), pk=pk, owner=request.user
+        )
+        memory = get_object_or_404(Memory, pk=memory_pk, capsule=capsule)
+        if capsule.status != Capsule.Status.DRAFT:
+            messages.error(request, "Memories cannot be removed from a sealed capsule.")
+        else:
             if memory.file:
                 schedule_media_deletion(memory.file.name)
             memory.delete()
-        messages.success(request, "Memory removed.")
-    return redirect("capsule_detail", pk=capsule.pk)
+            messages.success(request, "Memory removed.")
+    return redirect("capsule_detail", pk=pk)
+
 
 @login_required
 def capsule_delete(request, pk):
-    capsule = owned(request, pk)
     if request.method != "POST":
         return HttpResponseForbidden("POST required")
-    if capsule.status != Capsule.Status.DRAFT:
-        messages.error(request, "Sealed capsules are permanent. They cannot be deleted.")
-    else:
-        with transaction.atomic():
+    with transaction.atomic():
+        capsule = get_object_or_404(
+            Capsule.objects.select_for_update(), pk=pk, owner=request.user
+        )
+        if capsule.status != Capsule.Status.DRAFT:
+            messages.error(request, "Sealed capsules are permanent. They cannot be deleted.")
+        else:
             for memory in capsule.memories.exclude(file="").only("file"):
                 schedule_media_deletion(memory.file.name)
             capsule.delete()
-        messages.success(request, "Draft capsule deleted.")
-        return redirect("dashboard")
+            messages.success(request, "Draft capsule deleted.")
+            return redirect("dashboard")
     return redirect("capsule_detail", pk=pk)
 
 @login_required
