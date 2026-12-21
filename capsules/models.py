@@ -132,7 +132,7 @@ class RateLimitBucket(models.Model):
     scope = models.CharField(max_length=64)
     identity_hash = models.CharField(max_length=64)
     count = models.PositiveIntegerField(default=0)
-    expires_at = models.DateTimeField(db_index=True)
+    expires_at = models.DateTimeField()
 
     class Meta:
         constraints = [
