@@ -56,6 +56,15 @@ jobs:
         run: |
           python manage.py send_capsule_notifications
 
+      - name: Prune expired rate-limit buckets
+        if: always()
+        env:
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          DJANGO_DEBUG: "False"
+          DJANGO_ALLOWED_HOSTS: localhost
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python manage.py prune_rate_limits
+
       - name: Retry pending media deletions
         if: always()
         env:
