@@ -1,5 +1,3 @@
-import logging
-
 from django.core.management.base import BaseCommand
 
 from capsules.media_cleanup import attempt_media_deletion
