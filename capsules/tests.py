@@ -1338,3 +1338,78 @@ class AuditTwoTemplateRegressionTests(TestCase):
         hidden_end = html.index("</div>", hidden_start)
         self.assertIn("Only reveal this later", html[hidden_start:hidden_end])
         self.assertNotIn("Only reveal this later", html[:hidden_start])
+
+class StorageReadFailoverRegressionTests(TestCase):
+    def setUp(self):
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        self.storage = R2PrimarySupabaseFallbackStorage.__new__(R2PrimarySupabaseFallbackStorage)
+        self.storage.primary = Mock()
+        self.storage.fallback = Mock()
+
+    def test_size_falls_back_when_primary_object_exists_but_size_fails(self):
+        self.storage.primary.exists.return_value = True
+        self.storage.primary.size.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.size.return_value = 123
+
+        self.assertEqual(self.storage.size("legacy/object.mp3"), 123)
+        self.storage.fallback.size.assert_called_once_with("legacy/object.mp3")
+
+    def test_url_falls_back_when_primary_is_unavailable(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.url.return_value = "https://fallback.example/object"
+
+        self.assertEqual(
+            self.storage.url("legacy/object.mp3"),
+            "https://fallback.example/object",
+        )
+        self.storage.fallback.url.assert_called_once_with("legacy/object.mp3")
+
+    def test_exists_checks_fallback_when_primary_is_unavailable(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+
+        self.assertTrue(self.storage.exists("legacy/object.mp3"))
+
+    def test_exists_preserves_provider_error_when_all_backends_fail(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.side_effect = OSError("Supabase unavailable")
+
+        with self.assertRaisesRegex(OSError, "R2 unavailable"):
+            self.storage.exists("legacy/object.mp3")
+
+
+class MalformedUploadRegressionTests(TestCase):
+    def test_photo_with_jpeg_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-an-image.jpg",
+            b"this is not a jpeg image",
+            content_type="image/jpeg",
+        )
+        form = MemoryForm(data={"kind": "photo"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_audio_with_mp3_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-audio.mp3",
+            b"plain text pretending to be audio",
+            content_type="audio/mpeg",
+        )
+        form = MemoryForm(data={"kind": "audio"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_video_with_mp4_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-video.mp4",
+            b"plain text pretending to be video",
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+
