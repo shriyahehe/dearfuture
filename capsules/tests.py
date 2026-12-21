@@ -1148,3 +1148,13 @@ class LandingAccessibilityRegressionTests(TestCase):
         self.assertContains(response, "<h1", html=False)
         self.assertContains(response, "<h2", html=False)
         self.assertContains(response, "<h3", html=False)
+
+
+class LandingPerformanceRegressionTests(TestCase):
+    def test_homepage_does_not_eagerly_load_webgl_libraries(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "three@0.134.0/build/three.min.js")
+        self.assertNotContains(response, "vanta@0.5.24/dist/vanta.fog.min.js")
+        self.assertContains(response, 'id="vanta-scene" aria-hidden="true"', html=False)
