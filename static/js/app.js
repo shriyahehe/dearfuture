@@ -198,7 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!input.value) { node.textContent = 'Your local opening time will appear here.'; return; }
       const openingTime = new Date(input.value + ':00+05:30');
       node.textContent = Number.isFinite(openingTime.getTime())
-        ? 'Your local opening time: ' + new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZoneName: 'short' }).format(openingTime)
+        ? 'Your local opening time: ' + new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(openingTime)
         : 'Your local opening time will appear here.';
     };
     input.addEventListener('input', updateLocalSchedule);
