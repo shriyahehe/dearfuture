@@ -45,10 +45,19 @@ class R2PrimarySupabaseFallbackStorage(Storage):
         return self.primary.save(name, content)
 
     def delete(self, name):
-        if self.primary.exists(name):
-            self.primary.delete(name)
-        if self.fallback and self.fallback.exists(name):
-            self.fallback.delete(name)
+        # A key may exist in both buckets during/after migration. Attempt both
+        # deletions even if one provider is unavailable, then report failure so
+        # the durable deletion queue can retry the object.
+        errors = []
+        for storage in (self.primary, self.fallback):
+            if storage is None:
+                continue
+            try:
+                storage.delete(name)
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise errors[0]
 
     def exists(self, name):
         return self.primary.exists(name) or bool(self.fallback and self.fallback.exists(name))
