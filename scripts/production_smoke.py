@@ -1,7 +1,6 @@
 """Read-only production checks for the deployed dear, future. service."""
 
 import os
-import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -12,7 +11,7 @@ def fail(message):
 
 
 def check_public_endpoints(base_url):
-    for path in ("/health/", "/accounts/login/", "/accounts/signup/", "/"):
+    for path in ("/health/", "/accounts/login/", "/accounts/signup/", "/accounts/password_reset/", "/"):
         url = f"{base_url.rstrip('/')}{path}"
         try:
             with urlopen(Request(url, headers={"User-Agent": "dearfuture-production-smoke/1.0"}), timeout=20) as response:
@@ -67,7 +66,10 @@ def check_django():
         providers.append(("Configured media storage", storage))
 
     for label, provider in providers:
-        provider.connection.meta.client.head_bucket(Bucket=provider.bucket_name)
+        try:
+            provider.connection.meta.client.head_bucket(Bucket=provider.bucket_name)
+        except Exception as exc:
+            fail(f"{label} bucket access failed: {exc.__class__.__name__}")
         print(f"PASS: {label} bucket access")
 
 
