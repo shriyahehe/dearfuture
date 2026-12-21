@@ -1128,3 +1128,21 @@ class AuthenticationLifecycleRegressionTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+
+class LandingAccessibilityRegressionTests(TestCase):
+    def test_homepage_uses_native_envelope_button_with_explicit_state(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<button class="envelope envelope-hero" type="button"', html=False)
+        self.assertContains(response, 'aria-controls="hero-letter"', html=False)
+        self.assertContains(response, 'aria-expanded="false"', html=False)
+        self.assertContains(response, 'id="hero-letter"', html=False)
+
+    def test_homepage_exposes_one_primary_heading_and_section_headings(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertContains(response, "<h1", html=False)
+        self.assertContains(response, "<h2", html=False)
+        self.assertContains(response, "<h3", html=False)
