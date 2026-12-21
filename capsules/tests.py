@@ -1043,3 +1043,28 @@ class RemoteStorageReadFallbackTests(TestCase):
 
         with self.assertRaisesRegex(OSError, "R2 unavailable"):
             self.storage._open("owner/capsule/photo.jpg")
+
+
+class MediaCleanupCommandObservabilityTests(TestCase):
+    @patch(
+        "capsules.media_cleanup.default_storage.delete",
+        side_effect=OSError("storage unavailable"),
+    )
+    def test_fail_on_errors_returns_nonzero_when_deletion_remains_queued(self, delete_mock):
+        from django.core.management.base import CommandError
+
+        item = PendingMediaDeletion.objects.create(file_name="monitoring/pending.jpg")
+
+        with self.assertRaisesRegex(CommandError, "remain queued"):
+            call_command("delete_pending_media", fail_on_errors=True)
+
+        item.refresh_from_db()
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.last_error, "OSError")
+        delete_mock.assert_called_once_with(item.file_name)
+
+    def test_invalid_limit_is_a_command_error(self):
+        from django.core.management.base import CommandError
+
+        with self.assertRaisesRegex(CommandError, "--limit must be at least 1"):
+            call_command("delete_pending_media", limit=0)
