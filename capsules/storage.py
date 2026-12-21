@@ -39,27 +39,28 @@ class R2PrimarySupabaseFallbackStorage(Storage):
                 signature_version="s3v4",
             )
 
-    def _open(self, name, mode="rb"):
-        primary_error = None
-        try:
-            if self.primary.exists(name):
-                return self.primary.open(name, mode)
-        except Exception as exc:
-            primary_error = exc
-            logger.warning("Primary media read failed; trying legacy storage for key=%s", name)
-
-        if self.fallback:
+    def _read_from_available_storage(self, name, operation):
+        errors = []
+        for backend in (self.primary, self.fallback):
+            if backend is None:
+                continue
             try:
-                if self.fallback.exists(name):
-                    return self.fallback.open(name, mode)
-            except Exception:
-                if primary_error:
-                    raise primary_error
-                raise
-
-        if primary_error:
-            raise primary_error
+                if backend.exists(name):
+                    return operation(backend)
+            except Exception as exc:
+                errors.append(exc)
+                logger.warning(
+                    "Media read failed; trying the next storage backend for key=%s",
+                    name,
+                )
+        if errors:
+            raise errors[0]
         raise FileNotFoundError(name)
+
+    def _open(self, name, mode="rb"):
+        return self._read_from_available_storage(
+            name, lambda backend: backend.open(name, mode)
+        )
 
     def _save(self, name, content):
         return self.primary.save(name, content)
@@ -80,18 +81,25 @@ class R2PrimarySupabaseFallbackStorage(Storage):
             raise errors[0]
 
     def exists(self, name):
-        return self.primary.exists(name) or bool(self.fallback and self.fallback.exists(name))
+        errors = []
+        for backend in (self.primary, self.fallback):
+            if backend is None:
+                continue
+            try:
+                if backend.exists(name):
+                    return True
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise errors[0]
+        return False
 
     def size(self, name):
-        if self.primary.exists(name):
-            return self.primary.size(name)
-        if self.fallback:
-            return self.fallback.size(name)
-        raise FileNotFoundError(name)
+        return self._read_from_available_storage(
+            name, lambda backend: backend.size(name)
+        )
 
     def url(self, name):
-        if self.primary.exists(name):
-            return self.primary.url(name)
-        if self.fallback and self.fallback.exists(name):
-            return self.fallback.url(name)
-        raise FileNotFoundError(name)
+        return self._read_from_available_storage(
+            name, lambda backend: backend.url(name)
+        )
