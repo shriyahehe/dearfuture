@@ -38,7 +38,9 @@ def _claim_media_deletion(item_id, now=None):
 def attempt_media_deletion(item_id):
     file_name = _claim_media_deletion(item_id)
     if file_name is None:
-        return not PendingMediaDeletion.objects.filter(pk=item_id).exists()
+        if not PendingMediaDeletion.objects.filter(pk=item_id).exists():
+            return True
+        return None
 
     try:
         default_storage.delete(file_name)
