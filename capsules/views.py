@@ -65,7 +65,7 @@ def signup(request):
         user.save()
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
-        verification_url = request.build_absolute_uri(
+        verification_url = settings.PUBLIC_BASE_URL + reverse("verify_email", kwargs={"uidb64": uid, "token": token}) if settings.PUBLIC_BASE_URL else request.build_absolute_uri(
             reverse("verify_email", kwargs={"uidb64": uid, "token": token})
         )
         try:
@@ -125,7 +125,7 @@ def resend_verification(request):
         if user:
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)
-            verification_url = request.build_absolute_uri(
+            verification_url = settings.PUBLIC_BASE_URL + reverse("verify_email", kwargs={"uidb64": uid, "token": token}) if settings.PUBLIC_BASE_URL else request.build_absolute_uri(
                 reverse("verify_email", kwargs={"uidb64": uid, "token": token})
             )
             try:

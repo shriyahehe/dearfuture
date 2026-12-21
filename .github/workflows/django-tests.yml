@@ -30,6 +30,13 @@ jobs:
       - name: Compile production smoke checks
         run: python -m py_compile scripts/production_smoke.py
 
+      - name: Run production deployment checks
+        env:
+          DJANGO_SECRET_KEY: "ci-only-secret-key-with-more-than-thirty-two-characters"
+          DJANGO_DEBUG: "False"
+          DJANGO_ALLOWED_HOSTS: "localhost"
+        run: python manage.py check --deploy
+
       - name: Run Django system checks
         run: python manage.py check --settings=config.test_settings
 

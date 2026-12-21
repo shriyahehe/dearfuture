@@ -1582,42 +1582,46 @@ class CapsuleLifecycleDeletionRaceTests(TestCase):
         self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
 
-class SharedRateLimitCacheTests(TestCase):
-    def setUp(self):
-        from django.core.cache import cache
-        cache.clear()
-
-    def test_default_cache_is_database_backed(self):
-        from django.conf import settings
-        self.assertEqual(
-            settings.CACHES["default"]["BACKEND"],
-            "django.core.cache.backends.db.DatabaseCache",
-        )
-
-    def test_rate_limit_counter_is_persisted_in_shared_cache_table(self):
-        from django.core.cache import cache
+class DatabaseRateLimitTests(TestCase):
+    def test_counter_persists_and_enforces_limit(self):
+        from capsules.models import RateLimitBucket
         from capsules.rate_limits import is_rate_limited
 
         self.assertFalse(is_rate_limited("test-scope", "same-client", 2, 60))
         self.assertFalse(is_rate_limited("test-scope", "same-client", 2, 60))
         self.assertTrue(is_rate_limited("test-scope", "same-client", 2, 60))
-        self.assertTrue(
-            cache.get(
-                "dearfuture:rate:test-scope:"
-                + __import__("hashlib").sha256(b"same-client").hexdigest()
-            ) > 0
-        )
+        bucket = RateLimitBucket.objects.get(scope="test-scope")
+        self.assertEqual(bucket.count, 3)
+        self.assertEqual(len(bucket.identity_hash), 64)
 
-    def test_rate_limit_identities_remain_isolated(self):
+    def test_rate_limit_identities_and_scopes_are_isolated(self):
         from capsules.rate_limits import is_rate_limited
 
-        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
-        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
-        self.assertTrue(is_rate_limited("login", "client-a", 2, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
+        # Each identity and scope gets its own independent counter.
+        self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
+        self.assertFalse(is_rate_limited("signup", "client-a", 1, 60))
+        self.assertTrue(is_rate_limited("login", "client-a", 1, 60))
+        self.assertTrue(is_rate_limited("login", "client-b", 1, 60))
 
+    def test_expired_bucket_starts_a_new_window(self):
+        from capsules.models import RateLimitBucket
+        from capsules.rate_limits import is_rate_limited
 
+        self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
+        bucket = RateLimitBucket.objects.get(scope="login")
+        bucket.expires_at = timezone.now() - timedelta(seconds=1)
+        bucket.save(update_fields=["expires_at"])
+        self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
+        bucket.refresh_from_db()
+        self.assertEqual(bucket.count, 1)
+        self.assertGreater(bucket.expires_at, timezone.now())
+
+    def test_invalid_rate_limit_configuration_is_rejected(self):
+        from capsules.rate_limits import is_rate_limited
+
+        with self.assertRaises(ValueError):
+            is_rate_limited("login", "client-a", 0, 60)
 class CapsuleTimezoneSchedulingTests(TestCase):
     def test_opening_datetime_is_interpreted_in_submitted_iana_timezone(self):
         form = CapsuleForm(data={
@@ -1652,3 +1656,33 @@ class CapsuleTimezoneSchedulingTests(TestCase):
         })
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["opens_at"].utcoffset(), timedelta(hours=5, minutes=30))
+
+
+class SecurityHeaderTests(TestCase):
+    def test_public_pages_receive_content_security_and_permissions_policies(self):
+        response = self.client.get(reverse("home"))
+        self.assertIn("default-src 'self'", response["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", response["Content-Security-Policy"])
+        self.assertEqual(
+            response["Permissions-Policy"],
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        )
+
+    def test_expired_rate_limit_cleanup_removes_only_expired_buckets(self):
+        from capsules.models import RateLimitBucket
+
+        expired = RateLimitBucket.objects.create(
+            scope="login",
+            identity_hash="a" * 64,
+            count=4,
+            expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        active = RateLimitBucket.objects.create(
+            scope="login",
+            identity_hash="b" * 64,
+            count=1,
+            expires_at=timezone.now() + timedelta(minutes=1),
+        )
+        call_command("prune_rate_limits")
+        self.assertFalse(RateLimitBucket.objects.filter(pk=expired.pk).exists())
+        self.assertTrue(RateLimitBucket.objects.filter(pk=active.pk).exists())

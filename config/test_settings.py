@@ -1,8 +1,9 @@
-"""Settings overrides for automated tests.
+"""Settings overrides for automated tests."""
+import os
 
-Production keeps WhiteNoise's hashed manifest storage. Tests use Django's
-non-manifest static storage so template rendering does not require collectstatic.
-"""
+os.environ["DJANGO_SECRET_KEY"] = "test-only-secret-key-not-used-in-production"
+os.environ["DJANGO_DEBUG"] = "True"
+
 from .settings import *
 
 STORAGES = {

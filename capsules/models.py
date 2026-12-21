@@ -126,3 +126,21 @@ class SharedCacheEntry(models.Model):
         db_table = "django_cache"
         verbose_name = "shared cache entry"
         verbose_name_plural = "shared cache entries"
+
+
+class RateLimitBucket(models.Model):
+    scope = models.CharField(max_length=64)
+    identity_hash = models.CharField(max_length=64)
+    count = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scope", "identity_hash"],
+                name="unique_rate_limit_scope_identity",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["expires_at"], name="rate_limit_expiry_idx"),
+        ]
