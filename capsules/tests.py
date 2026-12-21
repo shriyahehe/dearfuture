@@ -1068,3 +1068,63 @@ class MediaCleanupCommandObservabilityTests(TestCase):
 
         with self.assertRaisesRegex(CommandError, "--limit must be at least 1"):
             call_command("delete_pending_media", limit=0)
+
+
+class AuthenticationLifecycleRegressionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="complete-reset-user",
+            email="complete-reset@example.com",
+            password="Old-Strong-123",
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_link_completes_and_new_password_authenticates(self):
+        response = self.client.post(
+            reverse("password_reset"),
+            {"email": self.user.email},
+        )
+        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+
+        reset_path = mail.outbox[0].body.split("http://testserver", 1)[1].split()[0]
+        confirm = self.client.get(reset_path)
+        self.assertEqual(confirm.status_code, 200)
+        self.assertContains(confirm, "Save new password")
+
+        response = self.client.post(reset_path, {
+            "new_password1": "New-Strong-456",
+            "new_password2": "New-Strong-456",
+        })
+        self.assertRedirects(response, reverse("password_reset_complete"))
+        self.assertTrue(self.client.login(
+            username="complete-reset-user",
+            password="New-Strong-456",
+        ))
+
+    def test_invalid_password_reset_token_is_not_accepted(self):
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        response = self.client.get(
+            reverse("password_reset_confirm", kwargs={
+                "uidb64": uid,
+                "token": "invalid-token",
+            })
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "invalid or has expired")
+        self.assertNotContains(response, "Save new password")
+
+    def test_login_preserves_valid_next_destination(self):
+        response = self.client.post(
+            reverse("login") + "?next=/archive/",
+            {"username": self.user.username, "password": "Old-Strong-123"},
+        )
+        self.assertRedirects(response, "/archive/")
+
+    def test_account_deletion_rejects_get_without_mutating_account(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("account_delete"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
