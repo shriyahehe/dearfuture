@@ -214,8 +214,10 @@ def memory_create(request, pk):
         if upload:
             try:
                 with transaction.atomic():
-                    list(User.objects.select_for_update().order_by("pk").values_list("pk", flat=True))
-                    used_bytes = Memory.objects.aggregate(total=Sum("file_size"))["total"] or 0
+                    User.objects.select_for_update().get(pk=request.user.pk)
+                    used_bytes = Memory.objects.filter(
+                        capsule__owner=request.user
+                    ).aggregate(total=Sum("file_size"))["total"] or 0
                     if used_bytes + upload.size > settings.MAX_STORAGE_BYTES:
                         form.add_error("file", "Dear Future has reached its 800 MB storage safety limit. Try again after storage is freed.")
                         return render(request, "capsules/memory_form.html", {"form": form, "capsule": c, "uploads_enabled": uploads_enabled})
