@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth import logout
 from django.contrib.auth.views import LoginView
 from django.db import connection, transaction, DatabaseError
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
@@ -152,9 +152,19 @@ def archive(request):
 
 @login_required
 def memory_universe(request):
-    memories = Memory.objects.filter(capsule__owner=request.user).select_related("capsule").order_by("-created_at")
-    visible = [m for m in memories if m.capsule.status == Capsule.Status.DRAFT or m.capsule.is_open]
-    return render(request, "capsules/universe.html", {"memories": visible})
+    memories = (
+        Memory.objects.filter(capsule__owner=request.user)
+        .filter(
+            Q(capsule__status=Capsule.Status.DRAFT)
+            | Q(
+                capsule__status=Capsule.Status.SEALED,
+                capsule__opens_at__lte=timezone.now(),
+            )
+        )
+        .select_related("capsule")
+        .order_by("-created_at")
+    )
+    return render(request, "capsules/universe.html", {"memories": memories})
 
 @login_required
 def settings_view(request):
