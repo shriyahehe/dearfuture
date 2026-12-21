@@ -17,6 +17,8 @@ services:
         value: dearfuture-mki8.onrender.com
       - key: CSRF_TRUSTED_ORIGINS
         value: https://dearfuture-mki8.onrender.com
+      - key: PUBLIC_BASE_URL
+        value: https://dearfuture-mki8.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: DJANGO_EMAIL_BACKEND
