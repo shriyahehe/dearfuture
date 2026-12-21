@@ -582,9 +582,10 @@ class PrivateMemoryFileAccessTests(TestCase):
     def test_deleting_draft_memory_removes_its_file(self):
         stored_name = self.memory.file.name
         self.client.force_login(self.owner)
-        response = self.client.post(
-            reverse("memory_delete", args=[self.capsule.pk, self.memory.pk])
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("memory_delete", args=[self.capsule.pk, self.memory.pk])
+            )
         self.assertRedirects(response, reverse("capsule_detail", args=[self.capsule.pk]))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Memory.objects.filter(pk=self.memory.pk).exists())
@@ -606,14 +607,15 @@ class PrivateMemoryFileAccessTests(TestCase):
     def test_deleting_draft_capsule_removes_its_files(self):
         stored_name = self.memory.file.name
         self.client.force_login(self.owner)
-        response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
         self.assertRedirects(response, reverse("dashboard"))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
 
 
 class PendingMediaDeletionCommandTests(TestCase):
-    @patch("capsules.management.commands.delete_pending_media.default_storage.delete")
+    @patch("capsules.media_cleanup.default_storage.delete")
     def test_successful_deletion_removes_queue_entry(self, delete_mock):
         item = PendingMediaDeletion.objects.create(file_name="owner/1/photo.jpg")
 
@@ -623,7 +625,7 @@ class PendingMediaDeletionCommandTests(TestCase):
         self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
 
     @patch(
-        "capsules.management.commands.delete_pending_media.default_storage.delete",
+        "capsules.media_cleanup.default_storage.delete",
         side_effect=[OSError("storage unavailable"), None],
     )
     def test_failed_deletion_is_retained_and_later_retry_clears_entry(self, delete_mock):
@@ -805,3 +807,89 @@ class CapsuleLifecycleAtomicityTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Memory.objects.filter(capsule=self.capsule).exists())
 
+
+
+
+class DurableMediaDeletionTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="durable-delete-owner",
+            password="Strong-pass-123",
+        )
+        self.capsule = Capsule.objects.create(
+            owner=self.owner,
+            title="Deletion test",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(self.owner)
+
+    @patch(
+        "capsules.media_cleanup.default_storage.delete",
+        side_effect=OSError("remote storage unavailable"),
+    )
+    def test_memory_record_is_removed_and_failed_file_deletion_is_queued(self, delete_mock):
+        memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            file="durable-delete/photo.jpg",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("memory_delete", args=[self.capsule.pk, memory.pk])
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Memory.objects.filter(pk=memory.pk).exists())
+        item = PendingMediaDeletion.objects.get(file_name="durable-delete/photo.jpg")
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.last_error, "OSError")
+        delete_mock.assert_called_once_with("durable-delete/photo.jpg")
+
+    @patch(
+        "capsules.media_cleanup.default_storage.delete",
+        side_effect=OSError("remote storage unavailable"),
+    )
+    def test_capsule_deletion_queues_every_file_when_storage_is_unavailable(self, delete_mock):
+        first = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            file="durable-delete/first.jpg",
+        )
+        second = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.AUDIO,
+            file="durable-delete/second.mp3",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
+
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
+        self.assertFalse(Memory.objects.filter(pk__in=[first.pk, second.pk]).exists())
+        self.assertSetEqual(
+            set(PendingMediaDeletion.objects.values_list("file_name", flat=True)),
+            {"durable-delete/first.jpg", "durable-delete/second.mp3"},
+        )
+        self.assertEqual(delete_mock.call_count, 2)
+
+    @patch("capsules.media_cleanup.default_storage.delete")
+    def test_successful_deletion_clears_its_queue_entry(self, delete_mock):
+        memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            file="durable-delete/success.jpg",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("memory_delete", args=[self.capsule.pk, memory.pk])
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(PendingMediaDeletion.objects.filter(
+            file_name="durable-delete/success.jpg"
+        ).exists())
+        delete_mock.assert_called_once_with("durable-delete/success.jpg")
