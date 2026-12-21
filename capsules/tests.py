@@ -1502,3 +1502,82 @@ class DurableNotificationOutboxTests(TestCase):
         call_command("send_capsule_notifications", stdout=None)
         item.refresh_from_db()
         self.assertEqual(item.status, CapsuleNotification.Status.CANCELLED)
+
+
+class MediaDeletionClaimTests(TestCase):
+    def test_active_claim_prevents_a_second_worker_from_deleting_same_object(self):
+        from capsules.media_cleanup import attempt_media_deletion
+        item = PendingMediaDeletion.objects.create(
+            file_name="claims/active.jpg",
+            status=PendingMediaDeletion.Status.PROCESSING,
+            locked_at=timezone.now(),
+        )
+        with patch("capsules.media_cleanup.default_storage.delete") as delete_mock:
+            self.assertFalse(attempt_media_deletion(item.pk))
+        delete_mock.assert_not_called()
+        item.refresh_from_db()
+        self.assertEqual(item.status, PendingMediaDeletion.Status.PROCESSING)
+        self.assertEqual(item.attempts, 0)
+
+    def test_stale_claim_is_recovered_after_worker_crash(self):
+        from capsules.media_cleanup import attempt_media_deletion
+        item = PendingMediaDeletion.objects.create(
+            file_name="claims/stale.jpg",
+            status=PendingMediaDeletion.Status.PROCESSING,
+            locked_at=timezone.now() - timedelta(minutes=20),
+            attempts=1,
+        )
+        with patch("capsules.media_cleanup.default_storage.delete") as delete_mock:
+            self.assertTrue(attempt_media_deletion(item.pk))
+        delete_mock.assert_called_once_with(item.file_name)
+        self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
+        item.refresh_from_db()
+        self.assertEqual(item.attempts, 2)
+
+    def test_storage_failure_releases_claim_and_records_failure(self):
+        from capsules.media_cleanup import attempt_media_deletion
+        item = PendingMediaDeletion.objects.create(file_name="claims/retry.jpg")
+        with patch(
+            "capsules.media_cleanup.default_storage.delete",
+            side_effect=OSError("storage unavailable"),
+        ):
+            self.assertFalse(attempt_media_deletion(item.pk))
+        item.refresh_from_db()
+        self.assertEqual(item.status, PendingMediaDeletion.Status.PENDING)
+        self.assertIsNone(item.locked_at)
+        self.assertEqual(item.attempts, 1)
+        self.assertEqual(item.last_error, "OSError")
+
+
+class CapsuleLifecycleDeletionRaceTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="lifecycle-delete-race",
+            password="Strong-pass-123",
+        )
+        self.capsule = Capsule.objects.create(
+            owner=self.owner,
+            title="Lifecycle race",
+            opens_at=timezone.now() + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        self.client.force_login(self.owner)
+
+    def test_memory_delete_rechecks_capsule_state_under_lock(self):
+        memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.NOTE,
+            body="Keep after sealing",
+        )
+        Capsule.objects.filter(pk=self.capsule.pk).update(status=Capsule.Status.SEALED)
+        response = self.client.post(
+            reverse("memory_delete", args=[self.capsule.pk, memory.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Memory.objects.filter(pk=memory.pk).exists())
+
+    def test_capsule_delete_rechecks_capsule_state_under_lock(self):
+        Capsule.objects.filter(pk=self.capsule.pk).update(status=Capsule.Status.SEALED)
+        response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
