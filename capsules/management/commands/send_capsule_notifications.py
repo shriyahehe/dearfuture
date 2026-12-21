@@ -149,4 +149,4 @@ class Command(BaseCommand):
         self.stdout.write(f"Notifications sent: {sent}")
         self.stdout.write(f"Notifications failed: {failed}")
         if failed:
-            raise CommandError(f"{failed} notification delivery attempt(s) failed; they are queued for retry.")
+            raise CommandError(f"{failed} capsule notification(s) failed; they are queued for retry.")
