@@ -225,6 +225,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 .note-a{top:75px;left:0}
 .note-b{right:0;bottom:70px}
 .envelope-hero .letter{color:var(--ink)}
+.reveal-intro{margin-bottom:64px}
 .danger-action{background:#a83245;color:#fff}
 .danger-action:hover{background:#842638}
 .form-status{min-height:1.25em;margin:8px 0 0;color:var(--muted);font-size:12px}
