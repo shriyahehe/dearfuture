@@ -1597,11 +1597,12 @@ class DatabaseRateLimitTests(TestCase):
     def test_rate_limit_identities_and_scopes_are_isolated(self):
         from capsules.rate_limits import is_rate_limited
 
+        # Each identity and scope gets its own independent counter.
         self.assertFalse(is_rate_limited("login", "client-a", 1, 60))
-        self.assertTrue(is_rate_limited("login", "client-b", 1, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
         self.assertFalse(is_rate_limited("signup", "client-a", 1, 60))
         self.assertTrue(is_rate_limited("login", "client-a", 1, 60))
-        self.assertFalse(is_rate_limited("login", "client-b", 1, 60))
+        self.assertTrue(is_rate_limited("login", "client-b", 1, 60))
 
     def test_expired_bucket_starts_a_new_window(self):
         from capsules.models import RateLimitBucket
