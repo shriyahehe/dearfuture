@@ -4,61 +4,149 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from capsules.models import Capsule
+from capsules.models import Capsule, CapsuleNotification
+
+
+LOCK_TIMEOUT = timedelta(minutes=15)
+MAX_RETRY_DELAY = timedelta(hours=24)
+
+
+def retry_delay(attempts):
+    return min(timedelta(minutes=15 * (2 ** max(0, attempts - 1))), MAX_RETRY_DELAY)
 
 
 class Command(BaseCommand):
-    help = "Send due capsule opening reminders and ready notifications."
+    help = "Queue and deliver due capsule opening reminders and ready notifications."
+
+    def _enqueue_due_notifications(self, now):
+        due = Capsule.objects.filter(
+            status=Capsule.Status.SEALED,
+            owner__is_active=True,
+        ).filter(
+            Q(opens_at__lte=now, opened_notification_sent_at__isnull=True)
+            | Q(opens_at__gt=now, opens_at__lte=now + timedelta(hours=24),
+                opening_reminder_sent_at__isnull=True)
+        ).only("pk", "opens_at")
+        created = 0
+        for capsule in due.iterator():
+            kind = (
+                CapsuleNotification.Type.CAPSULE_READY
+                if capsule.opens_at <= now
+                else CapsuleNotification.Type.OPENING_REMINDER
+            )
+            _, was_created = CapsuleNotification.objects.get_or_create(
+                capsule_id=capsule.pk,
+                notification_type=kind,
+            )
+            created += int(was_created)
+        return created
+
+    def _claim(self, notification_id, now):
+        stale_before = now - LOCK_TIMEOUT
+        with transaction.atomic():
+            item = (
+                CapsuleNotification.objects.select_for_update()
+                .select_related("capsule__owner")
+                .filter(pk=notification_id)
+                .first()
+            )
+            if item is None or item.status in {
+                CapsuleNotification.Status.SENT,
+                CapsuleNotification.Status.CANCELLED,
+            }:
+                return None
+            if item.status == CapsuleNotification.Status.SENDING and item.locked_at and item.locked_at > stale_before:
+                return None
+            if item.status == CapsuleNotification.Status.PENDING and item.next_attempt_at > now:
+                return None
+
+            capsule = item.capsule
+            if capsule.status != Capsule.Status.SEALED or not capsule.owner.is_active:
+                item.status = CapsuleNotification.Status.CANCELLED
+                item.locked_at = None
+                item.save(update_fields=["status", "locked_at", "updated_at"])
+                return None
+
+            if item.notification_type == CapsuleNotification.Type.OPENING_REMINDER:
+                if capsule.opens_at <= now:
+                    item.status = CapsuleNotification.Status.CANCELLED
+                    item.locked_at = None
+                    item.save(update_fields=["status", "locked_at", "updated_at"])
+                    return None
+                if capsule.opens_at > now + timedelta(hours=24):
+                    return None
+            elif capsule.opens_at > now:
+                return None
+
+            item.status = CapsuleNotification.Status.SENDING
+            item.locked_at = now
+            item.attempts += 1
+            item.save(update_fields=["status", "locked_at", "attempts", "updated_at"])
+            return item.pk, item.attempts, capsule.pk, item.notification_type
+
+    def _deliver(self, notification_id, attempts, capsule_id, notification_type):
+        item = CapsuleNotification.objects.select_related("capsule__owner").get(pk=notification_id)
+        capsule = item.capsule
+        if notification_type == CapsuleNotification.Type.CAPSULE_READY:
+            subject = "Your dear, future. capsule is ready"
+            body = f"Your capsule, {capsule.title}, is ready to open. Log in to see what you saved for this moment."
+            sent_field = "opened_notification_sent_at"
+        else:
+            subject = "A dear, future. capsule opens soon"
+            body = f"Your capsule, {capsule.title}, is scheduled to open within the next 24 hours."
+            sent_field = "opening_reminder_sent_at"
+
+        try:
+            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [capsule.owner.email], fail_silently=False)
+        except Exception as exc:
+            now = timezone.now()
+            CapsuleNotification.objects.filter(pk=notification_id).update(
+                status=CapsuleNotification.Status.PENDING,
+                locked_at=None,
+                next_attempt_at=now + retry_delay(attempts),
+                last_error=exc.__class__.__name__[:255],
+                updated_at=now,
+            )
+            return False
+
+        now = timezone.now()
+        with transaction.atomic():
+            CapsuleNotification.objects.filter(pk=notification_id).update(
+                status=CapsuleNotification.Status.SENT,
+                sent_at=now,
+                locked_at=None,
+                last_error="",
+                updated_at=now,
+            )
+            Capsule.objects.filter(pk=capsule_id, **{f"{sent_field}__isnull": True}).update(**{sent_field: now})
+        return True
 
     def handle(self, *args, **options):
+        created = self._enqueue_due_notifications(timezone.now())
         now = timezone.now()
-        reminder_end = now + timedelta(hours=24)
-        reminder_ids = Capsule.objects.filter(
-            status=Capsule.Status.SEALED,
-            opens_at__gt=now,
-            opens_at__lte=reminder_end,
-            opening_reminder_sent_at__isnull=True,
-            owner__is_active=True,
-        ).values_list("pk", flat=True)
-        opened_ids = Capsule.objects.filter(
-            status=Capsule.Status.SEALED,
-            opens_at__lte=now,
-            opened_notification_sent_at__isnull=True,
-            owner__is_active=True,
-        ).values_list("pk", flat=True)
+        stale_before = now - LOCK_TIMEOUT
+        ids = CapsuleNotification.objects.filter(
+            Q(status=CapsuleNotification.Status.PENDING, next_attempt_at__lte=now)
+            | Q(status=CapsuleNotification.Status.SENDING, locked_at__lte=stale_before)
+        ).order_by("created_at").values_list("pk", flat=True)
 
-        sent = 0
-        failed = 0
-        for capsule_id in list(reminder_ids) + list(opened_ids):
-            try:
-                with transaction.atomic():
-                    capsule = Capsule.objects.select_for_update().select_related("owner").get(pk=capsule_id)
-                    now = timezone.now()
-                    if capsule.status != Capsule.Status.SEALED or not capsule.owner.is_active:
-                        continue
-                    if capsule.opens_at <= now and capsule.opened_notification_sent_at is None:
-                        subject = "Your dear, future. capsule is ready"
-                        body = f"Your capsule, {capsule.title}, is ready to open. Log in to see what you saved for this moment."
-                        send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [capsule.owner.email], fail_silently=False)
-                        capsule.opened_notification_sent_at = now
-                        capsule.save(update_fields=["opened_notification_sent_at"])
-                        sent += 1
-                    elif now < capsule.opens_at <= now + timedelta(hours=24) and capsule.opening_reminder_sent_at is None:
-                        subject = "A dear, future. capsule opens soon"
-                        body = f"Your capsule, {capsule.title}, is scheduled to open within the next 24 hours."
-                        send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [capsule.owner.email], fail_silently=False)
-                        capsule.opening_reminder_sent_at = now
-                        capsule.save(update_fields=["opening_reminder_sent_at"])
-                        sent += 1
-            except Exception as exc:
+        sent = failed = claimed = 0
+        for notification_id in list(ids):
+            claim = self._claim(notification_id, timezone.now())
+            if claim is None:
+                continue
+            claimed += 1
+            if self._deliver(*claim):
+                sent += 1
+            else:
                 failed += 1
-                self.stderr.write(self.style.ERROR(
-                    f"Capsule {capsule_id}: notification failed ({exc.__class__.__name__})."
-                ))
 
+        self.stdout.write(f"Notifications queued: {created}")
+        self.stdout.write(f"Notifications claimed: {claimed}")
         self.stdout.write(f"Notifications sent: {sent}")
         self.stdout.write(f"Notifications failed: {failed}")
         if failed:
-            raise CommandError(f"{failed} capsule notification(s) failed; they remain eligible for retry.")
+            raise CommandError(f"{failed} capsule notification(s) failed; they are queued for retry.")
