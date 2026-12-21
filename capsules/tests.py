@@ -453,7 +453,7 @@ class MemoryUploadValidationTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("file", form.errors)
 
-    @patch("capsules.models.Memory.save")
+    @patch("capsules.models.Memory.save", autospec=True)
     def test_database_save_failure_cleans_up_uploaded_object(self, save_mock):
         user = User.objects.create_user(username="rollback-user", password="Strong-pass-123")
         capsule = Capsule.objects.create(
