@@ -76,3 +76,34 @@ class PendingMediaDeletion(models.Model):
 
     def __str__(self):
         return f"Pending media deletion: {self.file_name}"
+
+
+class CapsuleNotification(models.Model):
+    class Type(models.TextChoices):
+        OPENING_REMINDER = "opening_reminder", "Opening reminder"
+        CAPSULE_READY = "capsule_ready", "Capsule ready"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Sent"
+        CANCELLED = "cancelled", "Cancelled"
+
+    capsule = models.ForeignKey(Capsule, on_delete=models.CASCADE, related_name="notifications")
+    notification_type = models.CharField(max_length=32, choices=Type.choices)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [models.UniqueConstraint(fields=["capsule", "notification_type"], name="unique_capsule_notification_type")]
+        indexes = [models.Index(fields=["status", "next_attempt_at"])]
+
+    def __str__(self):
+        return f"{self.get_notification_type_display()} for capsule {self.capsule_id} ({self.status})"
