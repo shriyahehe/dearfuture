@@ -21,7 +21,8 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm, EmailVerificationAuthenticationForm
-from .models import Capsule, Memory, PendingMediaDeletion, UploadPolicy
+from .media_cleanup import schedule_media_deletion
+from .models import Capsule, Memory, UploadPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def account_delete(request):
     )
     with transaction.atomic():
         for file_name in file_names:
-            PendingMediaDeletion.objects.get_or_create(file_name=file_name)
+            schedule_media_deletion(file_name)
         logout(request)
         user.delete()
     return render(request, "registration/account_deleted.html")
@@ -262,9 +263,10 @@ def memory_delete(request, pk, memory_pk):
     if capsule.status != Capsule.Status.DRAFT:
         messages.error(request, "Memories cannot be removed from a sealed capsule.")
     else:
-        if memory.file:
-            memory.file.delete(save=False)
-        memory.delete()
+        with transaction.atomic():
+            if memory.file:
+                schedule_media_deletion(memory.file.name)
+            memory.delete()
         messages.success(request, "Memory removed.")
     return redirect("capsule_detail", pk=capsule.pk)
 
@@ -276,10 +278,10 @@ def capsule_delete(request, pk):
     if capsule.status != Capsule.Status.DRAFT:
         messages.error(request, "Sealed capsules are permanent. They cannot be deleted.")
     else:
-        for memory in capsule.memories.all():
-            if memory.file:
-                memory.file.delete(save=False)
-        capsule.delete()
+        with transaction.atomic():
+            for memory in capsule.memories.exclude(file="").only("file"):
+                schedule_media_deletion(memory.file.name)
+            capsule.delete()
         messages.success(request, "Draft capsule deleted.")
         return redirect("dashboard")
     return redirect("capsule_detail", pk=pk)
