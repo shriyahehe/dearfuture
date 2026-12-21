@@ -1580,3 +1580,39 @@ class CapsuleLifecycleDeletionRaceTests(TestCase):
         response = self.client.post(reverse("capsule_delete", args=[self.capsule.pk]))
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+
+class SharedRateLimitCacheTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_default_cache_is_database_backed(self):
+        from django.conf import settings
+        self.assertEqual(
+            settings.CACHES["default"]["BACKEND"],
+            "django.core.cache.backends.db.DatabaseCache",
+        )
+
+    def test_rate_limit_counter_is_persisted_in_shared_cache_table(self):
+        from django.core.cache import cache
+        from capsules.rate_limits import is_rate_limited
+
+        self.assertFalse(is_rate_limited("test-scope", "same-client", 2, 60))
+        self.assertFalse(is_rate_limited("test-scope", "same-client", 2, 60))
+        self.assertTrue(is_rate_limited("test-scope", "same-client", 2, 60))
+        self.assertTrue(
+            cache.get(
+                "dearfuture:rate:test-scope:"
+                + __import__("hashlib").sha256(b"same-client").hexdigest()
+            ) > 0
+        )
+
+    def test_rate_limit_identities_remain_isolated(self):
+        from capsules.rate_limits import is_rate_limited
+
+        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
+        self.assertTrue(is_rate_limited("login", "client-a", 2, 60))
+        self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
