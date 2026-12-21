@@ -1148,3 +1148,13 @@ class LandingAccessibilityRegressionTests(TestCase):
         self.assertContains(response, "<h1", html=False)
         self.assertContains(response, "<h2", html=False)
         self.assertContains(response, "<h3", html=False)
+
+
+class LandingDecorativeAccessibilityTests(TestCase):
+    def test_decorative_hero_note_chips_are_hidden_from_assistive_technology(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertContains(response, 'class="float float-note note-a" aria-hidden="true"', html=False)
+        self.assertContains(response, 'class="float float-note note-b" aria-hidden="true"', html=False)
+        self.assertContains(response, 'class="star star-one" aria-hidden="true"', html=False)
+        self.assertContains(response, 'class="star star-two" aria-hidden="true"', html=False)
