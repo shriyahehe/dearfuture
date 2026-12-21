@@ -71,4 +71,4 @@ jobs:
           SUPABASE_STORAGE_BUCKET: dear-future-media
           SUPABASE_STORAGE_REGION: eu-west-1
           SUPABASE_STORAGE_ENDPOINT: https://xompyvlmpatopqqxebtf.storage.supabase.co/storage/v1/s3
-        run: python manage.py delete_pending_media --limit 100
+        run: python manage.py delete_pending_media --limit 100 --fail-on-errors
