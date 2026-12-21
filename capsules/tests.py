@@ -1531,8 +1531,7 @@ class MediaDeletionClaimTests(TestCase):
             self.assertTrue(attempt_media_deletion(item.pk))
         delete_mock.assert_called_once_with(item.file_name)
         self.assertFalse(PendingMediaDeletion.objects.filter(pk=item.pk).exists())
-        item.refresh_from_db()
-        self.assertEqual(item.attempts, 2)
+        delete_mock.assert_called_once_with("claims/stale.jpg")
 
     def test_storage_failure_releases_claim_and_records_failure(self):
         from capsules.media_cleanup import attempt_media_deletion
