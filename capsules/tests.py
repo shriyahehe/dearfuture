@@ -292,6 +292,42 @@ class CapsuleNotificationTests(TestCase):
         self.assertIsNotNone(capsule.opening_reminder_sent_at)
         self.assertEqual(len(mail.outbox), 1)
 
+    @patch("capsules.management.commands.send_capsule_notifications.send_mail", side_effect=OSError("provider unavailable"))
+    def test_notification_delivery_failure_fails_command_and_keeps_notification_due(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Retry after provider failure", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+
+        with self.assertRaisesRegex(CommandError, "1 capsule notification"):
+            call_command("send_capsule_notifications")
+
+        capsule.refresh_from_db()
+        self.assertIsNone(capsule.opened_notification_sent_at)
+        send_mail_mock.assert_called_once()
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_failed_notification_remains_eligible_for_a_later_retry(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Retry delivery", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        with patch(
+            "capsules.management.commands.send_capsule_notifications.send_mail",
+            side_effect=OSError("temporary provider failure"),
+        ):
+            from django.core.management.base import CommandError
+            with self.assertRaises(CommandError):
+                call_command("send_capsule_notifications")
+
+        call_command("send_capsule_notifications")
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opened_notification_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+
+
 class MemoryUploadValidationTests(TestCase):
     @override_settings(MAX_STORAGE_BYTES=1)
     def test_upload_is_rejected_when_account_storage_quota_would_be_exceeded(self):
