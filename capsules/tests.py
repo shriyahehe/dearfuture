@@ -1302,3 +1302,45 @@ class AuthenticationRateLimitTests(TestCase):
         response = self.client.post(reverse("resend_verification"), {"email": "unknown@example.com"}, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "If an unverified account uses that address")
+
+
+class StorageReadFailoverRegressionTests(TestCase):
+    def setUp(self):
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        self.storage = R2PrimarySupabaseFallbackStorage.__new__(R2PrimarySupabaseFallbackStorage)
+        self.storage.primary = Mock()
+        self.storage.fallback = Mock()
+
+    def test_size_falls_back_when_primary_object_exists_but_size_fails(self):
+        self.storage.primary.exists.return_value = True
+        self.storage.primary.size.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.size.return_value = 123
+
+        self.assertEqual(self.storage.size("legacy/object.mp3"), 123)
+        self.storage.fallback.size.assert_called_once_with("legacy/object.mp3")
+
+    def test_url_falls_back_when_primary_is_unavailable(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.url.return_value = "https://fallback.example/object"
+
+        self.assertEqual(
+            self.storage.url("legacy/object.mp3"),
+            "https://fallback.example/object",
+        )
+        self.storage.fallback.url.assert_called_once_with("legacy/object.mp3")
+
+    def test_exists_checks_fallback_when_primary_is_unavailable(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+
+        self.assertTrue(self.storage.exists("legacy/object.mp3"))
+
+    def test_exists_preserves_provider_error_when_all_backends_fail(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.side_effect = OSError("Supabase unavailable")
+
+        with self.assertRaisesRegex(OSError, "R2 unavailable"):
+            self.storage.exists("legacy/object.mp3")
