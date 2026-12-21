@@ -924,3 +924,76 @@ class RemoteStorageDeletionTests(TestCase):
 
         storage.primary.delete.assert_called_once_with("owner/capsule/photo.jpg")
         storage.fallback.delete.assert_called_once_with("owner/capsule/photo.jpg")
+
+
+class MemoryUniverseVisibilityTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="universe-owner",
+            password="Strong-pass-123",
+        )
+        self.other = User.objects.create_user(
+            username="universe-other",
+            password="Strong-pass-123",
+        )
+        self.client.force_login(self.owner)
+
+    def test_universe_shows_drafts_and_opened_capsules_only(self):
+        now = timezone.now()
+        draft = Capsule.objects.create(
+            owner=self.owner,
+            title="Draft",
+            opens_at=now + timedelta(days=2),
+            status=Capsule.Status.DRAFT,
+        )
+        sealed_future = Capsule.objects.create(
+            owner=self.owner,
+            title="Still sealed",
+            opens_at=now + timedelta(days=2),
+            status=Capsule.Status.SEALED,
+        )
+        opened = Capsule.objects.create(
+            owner=self.owner,
+            title="Opened",
+            opens_at=now - timedelta(minutes=1),
+            status=Capsule.Status.SEALED,
+        )
+        for capsule, title in (
+            (draft, "Draft memory"),
+            (sealed_future, "Private memory"),
+            (opened, "Opened memory"),
+        ):
+            Memory.objects.create(
+                capsule=capsule,
+                kind=Memory.Kind.NOTE,
+                title=title,
+                body=title,
+            )
+
+        response = self.client.get(reverse("universe"))
+
+        self.assertEqual(response.status_code, 200)
+        memories = list(response.context["memories"])
+        self.assertSetEqual(
+            {memory.title for memory in memories},
+            {"Draft memory", "Opened memory"},
+        )
+
+    def test_universe_never_includes_another_users_memories(self):
+        capsule = Capsule.objects.create(
+            owner=self.other,
+            title="Another user's capsule",
+            opens_at=timezone.now() - timedelta(days=1),
+            status=Capsule.Status.SEALED,
+        )
+        Memory.objects.create(
+            capsule=capsule,
+            kind=Memory.Kind.NOTE,
+            title="Not yours",
+            body="Private",
+        )
+
+        response = self.client.get(reverse("universe"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context["memories"]), [])
