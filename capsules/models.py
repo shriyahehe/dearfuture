@@ -113,3 +113,16 @@ class CapsuleNotification(models.Model):
 
     def __str__(self):
         return f"{self.get_notification_type_display()} for capsule {self.capsule_id} ({self.status})"
+
+
+class SharedCacheEntry(models.Model):
+    """Database table consumed by Django's DatabaseCache backend."""
+
+    cache_key = models.CharField(max_length=255, primary_key=True)
+    value = models.TextField()
+    expires = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = "django_cache"
+        verbose_name = "shared cache entry"
+        verbose_name_plural = "shared cache entries"
