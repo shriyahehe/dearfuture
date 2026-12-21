@@ -1344,3 +1344,35 @@ class StorageReadFailoverRegressionTests(TestCase):
 
         with self.assertRaisesRegex(OSError, "R2 unavailable"):
             self.storage.exists("legacy/object.mp3")
+
+
+class MalformedUploadRegressionTests(TestCase):
+    def test_photo_with_jpeg_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-an-image.jpg",
+            b"this is not a jpeg image",
+            content_type="image/jpeg",
+        )
+        form = MemoryForm(data={"kind": "photo"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_audio_with_mp3_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-audio.mp3",
+            b"plain text pretending to be audio",
+            content_type="audio/mpeg",
+        )
+        form = MemoryForm(data={"kind": "audio"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
+
+    def test_video_with_mp4_extension_but_invalid_contents_is_rejected(self):
+        upload = SimpleUploadedFile(
+            "not-video.mp4",
+            b"plain text pretending to be video",
+            content_type="video/mp4",
+        )
+        form = MemoryForm(data={"kind": "video"}, files={"file": upload})
+        self.assertFalse(form.is_valid())
+        self.assertIn("file", form.errors)
