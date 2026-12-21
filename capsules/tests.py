@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from .models import Capsule, CapsuleNotification, Memory, PendingMediaDeletion, UploadPolicy
-from .forms import MemoryForm
+from .forms import CapsuleForm, MemoryForm
 
 class DeploymentHealthCheckTests(TestCase):
     def test_health_endpoint_confirms_database_connection(self):
@@ -1616,3 +1616,39 @@ class SharedRateLimitCacheTests(TestCase):
         self.assertFalse(is_rate_limited("login", "client-a", 2, 60))
         self.assertTrue(is_rate_limited("login", "client-a", 2, 60))
         self.assertFalse(is_rate_limited("login", "client-b", 2, 60))
+
+
+class CapsuleTimezoneSchedulingTests(TestCase):
+    def test_opening_datetime_is_interpreted_in_submitted_iana_timezone(self):
+        form = CapsuleForm(data={
+            "title": "Timezone test",
+            "recipient": "",
+            "message": "",
+            "opens_at": "2030-06-15T12:00",
+            "timezone_name": "America/Los_Angeles",
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        value = form.cleaned_data["opens_at"]
+        self.assertEqual(value.utcoffset(), timedelta(hours=-7))
+        self.assertEqual(value.astimezone(__import__("datetime").timezone.utc).hour, 19)
+
+    def test_invalid_timezone_is_rejected(self):
+        form = CapsuleForm(data={
+            "title": "Invalid timezone",
+            "recipient": "",
+            "message": "",
+            "opens_at": "2030-06-15T12:00",
+            "timezone_name": "Not/A_Real_Zone",
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn("opens_at", form.errors)
+
+    def test_missing_timezone_falls_back_to_ist_for_no_javascript_clients(self):
+        form = CapsuleForm(data={
+            "title": "Fallback timezone",
+            "recipient": "",
+            "message": "",
+            "opens_at": "2030-06-15T12:00",
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["opens_at"].utcoffset(), timedelta(hours=5, minutes=30))
