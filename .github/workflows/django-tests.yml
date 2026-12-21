@@ -6,8 +6,6 @@ on:
       - feature/live-capsule-countdown
       - main
   pull_request:
-    branches:
-      - main
 
 permissions:
   contents: read
