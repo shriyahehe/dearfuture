@@ -3,6 +3,7 @@ import mimetypes
 from pathlib import Path
 from anymail.exceptions import AnymailError
 from django.conf import settings
+from django.contrib.auth.views import PasswordResetView
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -23,10 +24,25 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm, EmailVerificationAuthenticationForm
 from .media_cleanup import schedule_media_deletion
 from .models import Capsule, Memory, UploadPolicy
+from .rate_limits import is_rate_limited
 
 logger = logging.getLogger(__name__)
 
-login_view = LoginView.as_view(authentication_form=EmailVerificationAuthenticationForm)
+_login_view = LoginView.as_view(authentication_form=EmailVerificationAuthenticationForm)
+
+
+def login_view(request, *args, **kwargs):
+    if request.method == "POST":
+        identity = "{}:{}".format(request.META.get("REMOTE_ADDR", ""), request.POST.get("username", ""))
+        if is_rate_limited("login", identity, limit=10, window_seconds=900):
+            return HttpResponse("Too many login attempts. Try again later.", status=429)
+    return _login_view(request, *args, **kwargs)
+
+
+def password_reset_view(request, *args, **kwargs):
+    if request.method == "POST" and is_rate_limited("password-reset", request.POST.get("email", ""), limit=5, window_seconds=3600):
+        return HttpResponse("Too many password reset requests. Try again later.", status=429)
+    return PasswordResetView.as_view()(request, *args, **kwargs)
 
 def home(request):
     return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
@@ -34,6 +50,8 @@ def home(request):
 def signup(request):
     if request.user.is_authenticated:
         return redirect("dashboard")
+    if request.method == "POST" and is_rate_limited("signup", request.META.get("REMOTE_ADDR", ""), limit=10, window_seconds=3600):
+        return HttpResponse("Too many signup attempts. Try again later.", status=429)
     form = SignUpForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.save(commit=False)
@@ -92,6 +110,9 @@ def resend_verification(request):
         return redirect("dashboard")
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
+        if is_rate_limited("verification-resend", email, limit=3, window_seconds=3600):
+            messages.success(request, "If an unverified account uses that address, a new link has been sent.")
+            return redirect("resend_verification")
         user = User.objects.filter(email__iexact=email, is_active=False).first()
         if user:
             uid = urlsafe_base64_encode(force_bytes(user.pk))
