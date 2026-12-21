@@ -108,6 +108,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       pendingForm = form;
       confirmCopy.textContent = form.dataset.confirm;
+      confirmAccept.textContent = form.dataset.confirmAction || 'Continue';
+      confirmAccept.classList.toggle('danger-action', form.dataset.confirmTone === 'danger');
       confirmDialog.showModal();
       confirmCancel.focus();
     });
@@ -189,6 +191,20 @@ document.addEventListener('DOMContentLoaded', () => {
     interval = window.setInterval(update, 1000);
   });
 
+  document.querySelectorAll('[data-local-schedule-time]').forEach(node => {
+    const input = document.getElementById('id_opens_at');
+    if (!input) return;
+    const updateLocalSchedule = () => {
+      if (!input.value) { node.textContent = 'Your local opening time will appear here.'; return; }
+      const openingTime = new Date(input.value + ':00+05:30');
+      node.textContent = Number.isFinite(openingTime.getTime())
+        ? 'Your local opening time: ' + new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(openingTime)
+        : 'Your local opening time will appear here.';
+    };
+    input.addEventListener('input', updateLocalSchedule);
+    updateLocalSchedule();
+  });
+
   document.querySelectorAll('[data-local-opening-time]').forEach(node => {
     const openingTime = new Date(node.dataset.openingTime);
     if (!Number.isFinite(openingTime.getTime())) {
@@ -268,7 +284,43 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     kind.addEventListener('change', updateMemoryFields);
     updateMemoryFields();
+
+    memoryForm.addEventListener('submit', event => {
+      const file = fields.file?.files?.[0];
+      const limits = { photo: 5 * 1024 * 1024, audio: 5 * 1024 * 1024, video: 25 * 1024 * 1024 };
+      if (file && file.size > limits[kind.value]) {
+        event.preventDefault();
+        fields.file.setCustomValidity('This file exceeds the ' + (limits[kind.value] / (1024 * 1024)) + ' MB limit.');
+        fields.file.reportValidity();
+        fields.file.addEventListener('change', () => fields.file.setCustomValidity(''), { once: true });
+        return;
+      }
+      if (memoryForm.dataset.submitting === 'true') { event.preventDefault(); return; }
+      memoryForm.dataset.submitting = 'true';
+      const submit = memoryForm.querySelector('button[type="submit"]');
+      if (submit) { submit.disabled = true; submit.textContent = 'Saving…'; }
+    });
   }
+
+  document.querySelectorAll('form[data-submit-state]').forEach(form => {
+    form.addEventListener('submit', event => {
+      if (form.dataset.submitting === 'true') { event.preventDefault(); return; }
+      if (!form.reportValidity()) { event.preventDefault(); return; }
+      form.dataset.submitting = 'true';
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) { submit.disabled = true; submit.textContent = form.dataset.savingLabel || 'Saving…'; }
+    });
+  });
+
+  document.querySelectorAll('.mobile-nav').forEach(menu => {
+    const summary = menu.querySelector('summary');
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) { menu.open = false; summary?.focus(); }
+    });
+    document.addEventListener('pointerdown', event => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+  });
 
   const landing = document.querySelector('[data-landing]');
   if (!landing) return;

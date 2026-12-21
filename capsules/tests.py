@@ -1302,3 +1302,39 @@ class AuthenticationRateLimitTests(TestCase):
         response = self.client.post(reverse("resend_verification"), {"email": "unknown@example.com"}, follow=True)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "If an unverified account uses that address")
+
+
+class AuditTwoTemplateRegressionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="audit-two-user",
+            password="Strong-pass-123",
+        )
+        self.client.force_login(self.user)
+
+    def test_password_change_uses_branded_template(self):
+        response = self.client.get(reverse("password_change"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/password_change_form.html")
+        self.assertContains(response, "Update password")
+
+    def test_password_change_done_uses_branded_template(self):
+        response = self.client.get(reverse("password_change_done"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/password_change_done.html")
+
+    def test_capsule_message_is_inside_hidden_reveal_content(self):
+        capsule = Capsule.objects.create(
+            owner=self.user,
+            title="Reveal message",
+            message="Only reveal this later",
+            opens_at=timezone.now() - timedelta(minutes=1),
+            status=Capsule.Status.SEALED,
+        )
+        response = self.client.get(reverse("capsule_detail", args=[capsule.pk]))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        hidden_start = html.index('id="capsule-memories"')
+        hidden_end = html.index("</div>", hidden_start)
+        self.assertIn("Only reveal this later", html[hidden_start:hidden_end])
+        self.assertNotIn("Only reveal this later", html[:hidden_start])
