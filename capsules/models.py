@@ -65,7 +65,13 @@ class UploadPolicy(models.Model):
 class PendingMediaDeletion(models.Model):
     """Durable retry queue for remote objects whose owning records were deleted."""
 
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        PROCESSING = "processing", "Processing"
+
     file_name = models.CharField(max_length=1024, unique=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

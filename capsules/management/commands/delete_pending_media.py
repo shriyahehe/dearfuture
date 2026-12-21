@@ -26,12 +26,15 @@ class Command(BaseCommand):
             PendingMediaDeletion.objects.order_by("created_at")
             .values_list("pk", flat=True)[:limit]
         )
-        deleted = failed = 0
+        deleted = failed = skipped = 0
         for item_id in ids:
-            if attempt_media_deletion(item_id):
+            result = attempt_media_deletion(item_id)
+            if result is True:
                 deleted += 1
-            else:
+            elif result is False:
                 failed += 1
+            else:
+                skipped += 1
 
         pending_count = PendingMediaDeletion.objects.count()
         remaining = PendingMediaDeletion.objects.aggregate(
@@ -48,6 +51,7 @@ class Command(BaseCommand):
         self.stdout.write(f"Queue items processed: {len(ids)}")
         self.stdout.write(f"Objects deleted or already absent: {deleted}")
         self.stdout.write(f"Failures retained for retry: {failed}")
+        self.stdout.write(f"Already claimed by another worker: {skipped}")
         self.stdout.write(
             f"Pending queue: {pending_count} "
             f"(oldest age: {oldest_age}s, max attempts: {remaining})"
