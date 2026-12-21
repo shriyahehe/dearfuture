@@ -1,5 +1,7 @@
 import os
 import warnings
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
@@ -63,23 +65,36 @@ class ProfileForm(forms.ModelForm):
 
 
 class CapsuleForm(forms.ModelForm):
-    opens_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"], widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    timezone_name = forms.CharField(
+        required=False,
+        initial="Asia/Kolkata",
+        widget=forms.HiddenInput(),
+    )
+    opens_at = forms.DateTimeField(
+        input_formats=["%Y-%m-%dT%H:%M"],
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+    )
 
     class Meta:
         model = Capsule
-        fields = ("title", "recipient", "message", "opens_at")
+        fields = ("title", "recipient", "message", "opens_at", "timezone_name")
         widgets = {"message": forms.Textarea(attrs={"rows": 4, "placeholder": "Why are you saving this moment?"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         local_now = timezone.localtime(timezone.now())
         self.fields["opens_at"].widget.attrs["min"] = local_now.strftime("%Y-%m-%dT%H:%M")
-        self.fields["opens_at"].help_text = "Opening time uses India Standard Time (IST, UTC+05:30)."
+        self.fields["opens_at"].help_text = "Choose a time in your device's local timezone. The opening moment is stored consistently across timezones."
 
     def clean_opens_at(self):
-        value = self.cleaned_data["opens_at"]
-        if timezone.is_naive(value):
-            value = timezone.make_aware(value, timezone.get_current_timezone())
+        raw_value = self.data.get(self.add_prefix("opens_at"))
+        timezone_name = self.data.get(self.add_prefix("timezone_name")) or "Asia/Kolkata"
+        try:
+            local_value = datetime.strptime(raw_value, "%Y-%m-%dT%H:%M")
+            zone = ZoneInfo(timezone_name)
+        except (TypeError, ValueError, ZoneInfoNotFoundError):
+            raise forms.ValidationError("Choose a valid date, time and timezone.")
+        value = timezone.make_aware(local_value, zone)
         if value <= timezone.now():
             raise forms.ValidationError("Choose a date and time in the future.")
         return value

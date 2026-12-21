@@ -193,14 +193,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.querySelectorAll('[data-local-schedule-time]').forEach(node => {
     const input = document.getElementById('id_opens_at');
-    if (!input) return;
+    const zoneInput = document.getElementById('id_timezone_name');
+    const form = input?.closest('form');
+    if (!input || !zoneInput || !form) return;
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    zoneInput.value = localZone;
     const updateLocalSchedule = () => {
       if (!input.value) { node.textContent = 'Your local opening time will appear here.'; return; }
-      const openingTime = new Date(input.value + ':00+05:30');
+      const [datePart, timePart] = input.value.split('T');
+      const [year, month, day] = datePart.split('-').map(Number);
+      const [hour, minute] = timePart.split(':').map(Number);
+      const openingTime = new Date(year, month - 1, day, hour, minute);
       node.textContent = Number.isFinite(openingTime.getTime())
         ? 'Your local opening time: ' + new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(openingTime)
         : 'Your local opening time will appear here.';
     };
+    form.addEventListener('submit', () => { zoneInput.value = localZone; });
     input.addEventListener('input', updateLocalSchedule);
     updateLocalSchedule();
   });
