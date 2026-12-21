@@ -103,7 +103,7 @@ class CapsuleNotification(models.Model):
     class Meta:
         ordering = ["created_at"]
         constraints = [models.UniqueConstraint(fields=["capsule", "notification_type"], name="unique_capsule_notification_type")]
-        indexes = [models.Index(fields=["status", "next_attempt_at"])]
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="caps_notif_status_next_idx")]
 
     def __str__(self):
         return f"{self.get_notification_type_display()} for capsule {self.capsule_id} ({self.status})"
