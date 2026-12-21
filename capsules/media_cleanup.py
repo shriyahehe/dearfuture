@@ -32,15 +32,16 @@ def _claim_media_deletion(item_id, now=None):
         item.locked_at = now
         item.attempts += 1
         item.save(update_fields=["status", "locked_at", "attempts", "updated_at"])
-        return item.file_name
+        return item.file_name, now
 
 
 def attempt_media_deletion(item_id):
-    file_name = _claim_media_deletion(item_id)
-    if file_name is None:
+    claim = _claim_media_deletion(item_id)
+    if claim is None:
         if not PendingMediaDeletion.objects.filter(pk=item_id).exists():
             return True
         return None
+    file_name, claimed_at = claim
 
     try:
         default_storage.delete(file_name)
@@ -48,6 +49,7 @@ def attempt_media_deletion(item_id):
         PendingMediaDeletion.objects.filter(
             pk=item_id,
             status=PendingMediaDeletion.Status.PROCESSING,
+            locked_at=claimed_at,
         ).update(
             status=PendingMediaDeletion.Status.PENDING,
             locked_at=None,
@@ -60,6 +62,7 @@ def attempt_media_deletion(item_id):
     PendingMediaDeletion.objects.filter(
         pk=item_id,
         status=PendingMediaDeletion.Status.PROCESSING,
+        locked_at=claimed_at,
     ).delete()
     return True
 
