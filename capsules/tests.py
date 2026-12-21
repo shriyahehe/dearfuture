@@ -1168,3 +1168,30 @@ class LandingPerformanceRegressionTests(TestCase):
         self.assertNotContains(response, "three@0.134.0/build/three.min.js")
         self.assertNotContains(response, "vanta@0.5.24/dist/vanta.fog.min.js")
         self.assertContains(response, 'id="vanta-scene" aria-hidden="true"', html=False)
+
+
+class FinalReleaseRegressionTests(TestCase):
+    @patch("capsules.media_cleanup.default_storage.delete")
+    def test_duplicate_media_deletion_requests_are_idempotent(self, delete_mock):
+        from capsules.media_cleanup import schedule_media_deletion
+
+        with self.captureOnCommitCallbacks(execute=True):
+            schedule_media_deletion("release-check/shared-object.jpg")
+            schedule_media_deletion("release-check/shared-object.jpg")
+
+        self.assertFalse(
+            PendingMediaDeletion.objects.filter(
+                file_name="release-check/shared-object.jpg"
+            ).exists()
+        )
+        delete_mock.assert_called_once_with("release-check/shared-object.jpg")
+
+    @patch("capsules.views.connection.ensure_connection")
+    def test_health_endpoint_returns_503_when_database_connection_fails(self, ensure_mock):
+        from django.db import DatabaseError
+
+        ensure_mock.side_effect = DatabaseError("database unavailable")
+        response = self.client.get(reverse("health_check"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.content, b"unavailable")
