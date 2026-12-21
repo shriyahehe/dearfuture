@@ -6,7 +6,7 @@
   <div class="eyebrow">PUT IT IN THE ENVELOPE</div>
   <h1>Save a little<br><em>something.</em></h1>
   {% if not uploads_enabled %}<p class="form-help">Photo, audio and video uploads are temporarily paused. You can still save letters, notes and links.</p>{% endif %}
-  <form method="post" enctype="multipart/form-data" class="panel" data-memory-form data-submit-state data-saving-label="Saving memory…">
+  <form method="post" enctype="multipart/form-data" class="panel" data-memory-form>
     {% csrf_token %}
     {{ form.as_p }}
     <p class="form-help" data-memory-help aria-live="polite"></p>
