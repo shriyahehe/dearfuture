@@ -78,27 +78,15 @@ def check_django():
         print(f"PASS: {label} bucket access")
 
 
-def check_brevo():
-    from django.conf import settings
-
-    request = Request(
-        "https://api.brevo.com/v3/account",
-        headers={"api-key": settings.ANYMAIL["BREVO_API_KEY"], "accept": "application/json"},
-    )
-    try:
-        with urlopen(request, timeout=20) as response:
-            if response.status != 200:
-                fail(f"Brevo account API returned HTTP {response.status}")
-    except (HTTPError, URLError, TimeoutError) as exc:
-        fail(f"Brevo API authentication failed: {exc}")
-    print("PASS: Brevo API authentication")
-
-
 if __name__ == "__main__":
     base_url = os.environ.get("PRODUCTION_BASE_URL", "").strip()
     if not base_url.startswith("https://"):
         fail("PRODUCTION_BASE_URL must be an HTTPS URL")
     check_public_endpoints(base_url)
     check_django()
-    check_brevo()
-    print("Production smoke checks passed. No application data was created or changed.")
+    print(
+        "SKIP: Brevo API authentication from GitHub Actions. "
+        "The API IP allowlist is restricted to Render egress; "
+        "this workflow verifies key presence and email backend configuration only."
+    )
+    print("Production smoke checks completed. No application data was created or changed.")
