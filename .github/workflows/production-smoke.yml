@@ -1,0 +1,65 @@
+name: Production smoke checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      production_base_url:
+        description: "HTTPS base URL of the deployed service"
+        required: true
+        default: "https://dearfuture-mki8.onrender.com"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PRODUCTION_BASE_URL: ${{ inputs.production_base_url }}
+      DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+      DJANGO_DEBUG: "False"
+      DJANGO_ALLOWED_HOSTS: dearfuture-mki8.onrender.com
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DJANGO_EMAIL_BACKEND: anymail.backends.brevo.EmailBackend
+      DEFAULT_FROM_EMAIL: ${{ secrets.DEFAULT_FROM_EMAIL }}
+      BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET_NAME: dear-future-media
+      SUPABASE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_S3_ACCESS_KEY_ID }}
+      SUPABASE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_S3_SECRET_ACCESS_KEY }}
+      SUPABASE_STORAGE_BUCKET: dear-future-media
+      SUPABASE_STORAGE_REGION: eu-west-1
+      SUPABASE_STORAGE_ENDPOINT: https://xompyvlmpatopqqxebtf.storage.supabase.co/storage/v1/s3
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Validate required secrets
+        shell: bash
+        run: |
+          for variable in DJANGO_SECRET_KEY DATABASE_URL DEFAULT_FROM_EMAIL BREVO_API_KEY; do
+            if [ -z "${!variable}" ]; then
+              echo "::error::Required GitHub Actions secret is missing: ${variable}"
+              exit 1
+            fi
+          done
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET_NAME" ]; then
+            echo "::error::Cloudflare R2 credentials are incomplete."
+            exit 1
+          fi
+
+      - name: Run read-only production smoke checks
+        run: python scripts/production_smoke.py
