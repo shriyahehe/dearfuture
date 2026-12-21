@@ -1290,9 +1290,10 @@ class AuthenticationRateLimitTests(TestCase):
         response = self.client.post(
             reverse("resend_verification"),
             {"email": "another@example.com"},
+            follow=True,
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertContains(response, "If an unverified account uses that address", status_code=200)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "If an unverified account uses that address")
 
     def test_verification_resend_is_throttled_without_disclosing_account_state(self):
         for _ in range(3):
