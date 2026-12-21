@@ -292,6 +292,42 @@ class CapsuleNotificationTests(TestCase):
         self.assertIsNotNone(capsule.opening_reminder_sent_at)
         self.assertEqual(len(mail.outbox), 1)
 
+    @patch("capsules.management.commands.send_capsule_notifications.send_mail", side_effect=OSError("provider unavailable"))
+    def test_notification_delivery_failure_fails_command_and_keeps_notification_due(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Retry after provider failure", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+
+        with self.assertRaisesRegex(CommandError, "1 capsule notification"):
+            call_command("send_capsule_notifications")
+
+        capsule.refresh_from_db()
+        self.assertIsNone(capsule.opened_notification_sent_at)
+        send_mail_mock.assert_called_once()
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_failed_notification_remains_eligible_for_a_later_retry(self):
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Retry delivery", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+        with patch(
+            "capsules.management.commands.send_capsule_notifications.send_mail",
+            side_effect=OSError("temporary provider failure"),
+        ):
+            from django.core.management.base import CommandError
+            with self.assertRaises(CommandError):
+                call_command("send_capsule_notifications")
+
+        call_command("send_capsule_notifications")
+        capsule.refresh_from_db()
+        self.assertIsNotNone(capsule.opened_notification_sent_at)
+        self.assertEqual(len(mail.outbox), 1)
+
+
 class MemoryUploadValidationTests(TestCase):
     @override_settings(MAX_STORAGE_BYTES=1)
     def test_upload_is_rejected_when_account_storage_quota_would_be_exceeded(self):
@@ -1216,6 +1252,48 @@ class AuthenticationRateLimitTests(TestCase):
             self.assertNotEqual(response.status_code, 429)
         response = self.client.post(reverse("password_reset"), {"email": "unknown@example.com"})
         self.assertEqual(response.status_code, 429)
+
+    def test_login_has_an_independent_per_ip_limit(self):
+        for index in range(30):
+            response = self.client.post(
+                reverse("login"),
+                {"username": "different-user-{}".format(index), "password": "wrong"},
+            )
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(
+            reverse("login"),
+            {"username": "another-user", "password": "wrong"},
+        )
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_has_an_independent_per_ip_limit(self):
+        for index in range(20):
+            response = self.client.post(
+                reverse("password_reset"),
+                {"email": "different-{}@example.com".format(index)},
+            )
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(
+            reverse("password_reset"),
+            {"email": "another@example.com"},
+        )
+        self.assertEqual(response.status_code, 429)
+
+    def test_verification_resend_has_an_independent_per_ip_limit(self):
+        for index in range(10):
+            response = self.client.post(
+                reverse("resend_verification"),
+                {"email": "different-{}@example.com".format(index)},
+            )
+            self.assertEqual(response.status_code, 302)
+        response = self.client.post(
+            reverse("resend_verification"),
+            {"email": "another@example.com"},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "If an unverified account uses that address")
 
     def test_verification_resend_is_throttled_without_disclosing_account_state(self):
         for _ in range(3):

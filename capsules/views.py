@@ -33,15 +33,21 @@ _login_view = LoginView.as_view(authentication_form=EmailVerificationAuthenticat
 
 def login_view(request, *args, **kwargs):
     if request.method == "POST":
-        identity = "{}:{}".format(request.META.get("REMOTE_ADDR", ""), request.POST.get("username", ""))
-        if is_rate_limited("login", identity, limit=10, window_seconds=900):
+        remote_ip = request.META.get("REMOTE_ADDR", "")
+        username = request.POST.get("username", "")
+        ip_limited = is_rate_limited("login-ip", remote_ip, limit=30, window_seconds=900)
+        account_limited = is_rate_limited("login-account", username, limit=10, window_seconds=900)
+        if ip_limited or account_limited:
             return HttpResponse("Too many login attempts. Try again later.", status=429)
     return _login_view(request, *args, **kwargs)
 
 
 def password_reset_view(request, *args, **kwargs):
-    if request.method == "POST" and is_rate_limited("password-reset", request.POST.get("email", ""), limit=5, window_seconds=3600):
-        return HttpResponse("Too many password reset requests. Try again later.", status=429)
+    if request.method == "POST":
+        ip_limited = is_rate_limited("password-reset-ip", request.META.get("REMOTE_ADDR", ""), limit=20, window_seconds=3600)
+        email_limited = is_rate_limited("password-reset-email", request.POST.get("email", ""), limit=5, window_seconds=3600)
+        if ip_limited or email_limited:
+            return HttpResponse("Too many password reset requests. Try again later.", status=429)
     return PasswordResetView.as_view()(request, *args, **kwargs)
 
 def home(request):
@@ -110,7 +116,9 @@ def resend_verification(request):
         return redirect("dashboard")
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
-        if is_rate_limited("verification-resend", email, limit=3, window_seconds=3600):
+        ip_limited = is_rate_limited("verification-resend-ip", request.META.get("REMOTE_ADDR", ""), limit=10, window_seconds=3600)
+        email_limited = is_rate_limited("verification-resend-email", email, limit=3, window_seconds=3600)
+        if ip_limited or email_limited:
             messages.success(request, "If an unverified account uses that address, a new link has been sent.")
             return redirect("resend_verification")
         user = User.objects.filter(email__iexact=email, is_active=False).first()

@@ -57,6 +57,7 @@ jobs:
           python manage.py send_capsule_notifications
 
       - name: Retry pending media deletions
+        if: always()
         env:
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
           DJANGO_DEBUG: "False"

@@ -1,10 +1,13 @@
 from datetime import timedelta
-from django.core.management.base import BaseCommand
+
+from django.conf import settings
 from django.core.mail import send_mail
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
-from django.conf import settings
+
 from capsules.models import Capsule
+
 
 class Command(BaseCommand):
     help = "Send due capsule opening reminders and ready notifications."
@@ -25,7 +28,9 @@ class Command(BaseCommand):
             opened_notification_sent_at__isnull=True,
             owner__is_active=True,
         ).values_list("pk", flat=True)
+
         sent = 0
+        failed = 0
         for capsule_id in list(reminder_ids) + list(opened_ids):
             try:
                 with transaction.atomic():
@@ -48,5 +53,12 @@ class Command(BaseCommand):
                         capsule.save(update_fields=["opening_reminder_sent_at"])
                         sent += 1
             except Exception as exc:
-                self.stderr.write(self.style.ERROR(f"Capsule {capsule_id}: notification failed ({exc.__class__.__name__})."))
-        self.stdout.write(self.style.SUCCESS(f"Notifications sent: {sent}"))
+                failed += 1
+                self.stderr.write(self.style.ERROR(
+                    f"Capsule {capsule_id}: notification failed ({exc.__class__.__name__})."
+                ))
+
+        self.stdout.write(f"Notifications sent: {sent}")
+        self.stdout.write(f"Notifications failed: {failed}")
+        if failed:
+            raise CommandError(f"{failed} capsule notification(s) failed; they remain eligible for retry.")
