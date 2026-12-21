@@ -1,5 +1,5 @@
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from anymail.exceptions import AnymailError
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
@@ -893,3 +893,34 @@ class DurableMediaDeletionTests(TestCase):
             file_name="durable-delete/success.jpg"
         ).exists())
         delete_mock.assert_called_once_with("durable-delete/success.jpg")
+
+
+
+class RemoteStorageDeletionTests(TestCase):
+    def test_fallback_bucket_is_attempted_even_when_primary_delete_fails(self):
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        storage = R2PrimarySupabaseFallbackStorage.__new__(R2PrimarySupabaseFallbackStorage)
+        storage.primary = Mock()
+        storage.fallback = Mock()
+        storage.primary.delete.side_effect = OSError("R2 unavailable")
+
+        with self.assertRaises(OSError):
+            storage.delete("owner/capsule/photo.jpg")
+
+        storage.primary.delete.assert_called_once_with("owner/capsule/photo.jpg")
+        storage.fallback.delete.assert_called_once_with("owner/capsule/photo.jpg")
+
+    def test_primary_bucket_is_deleted_even_when_fallback_delete_fails(self):
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        storage = R2PrimarySupabaseFallbackStorage.__new__(R2PrimarySupabaseFallbackStorage)
+        storage.primary = Mock()
+        storage.fallback = Mock()
+        storage.fallback.delete.side_effect = OSError("Supabase unavailable")
+
+        with self.assertRaises(OSError):
+            storage.delete("owner/capsule/photo.jpg")
+
+        storage.primary.delete.assert_called_once_with("owner/capsule/photo.jpg")
+        storage.fallback.delete.assert_called_once_with("owner/capsule/photo.jpg")
