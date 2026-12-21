@@ -997,3 +997,49 @@ class MemoryUniverseVisibilityTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(list(response.context["memories"]), [])
+
+
+class RemoteStorageReadFallbackTests(TestCase):
+    def setUp(self):
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        self.storage = R2PrimarySupabaseFallbackStorage.__new__(R2PrimarySupabaseFallbackStorage)
+        self.storage.primary = Mock()
+        self.storage.fallback = Mock()
+
+    def test_legacy_bucket_is_used_when_primary_object_is_absent(self):
+        self.storage.primary.exists.return_value = False
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.open.return_value = b"legacy"
+
+        result = self.storage._open("owner/capsule/photo.jpg")
+
+        self.assertEqual(result, b"legacy")
+        self.storage.primary.open.assert_not_called()
+        self.storage.fallback.open.assert_called_once_with("owner/capsule/photo.jpg", "rb")
+
+    def test_legacy_bucket_is_used_when_primary_storage_is_unavailable(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.return_value = True
+        self.storage.fallback.open.return_value = b"legacy"
+
+        result = self.storage._open("owner/capsule/photo.jpg")
+
+        self.assertEqual(result, b"legacy")
+        self.storage.fallback.open.assert_called_once_with("owner/capsule/photo.jpg", "rb")
+
+    def test_primary_object_is_preferred_when_available(self):
+        self.storage.primary.exists.return_value = True
+        self.storage.primary.open.return_value = b"primary"
+
+        result = self.storage._open("owner/capsule/photo.jpg")
+
+        self.assertEqual(result, b"primary")
+        self.storage.fallback.exists.assert_not_called()
+
+    def test_primary_error_is_preserved_when_fallback_also_fails(self):
+        self.storage.primary.exists.side_effect = OSError("R2 unavailable")
+        self.storage.fallback.exists.side_effect = OSError("Supabase unavailable")
+
+        with self.assertRaisesRegex(OSError, "R2 unavailable"):
+            self.storage._open("owner/capsule/photo.jpg")

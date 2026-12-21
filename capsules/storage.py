@@ -1,6 +1,11 @@
+import logging
+
 from django.conf import settings
 from django.core.files.storage import Storage
 from storages.backends.s3 import S3Storage
+
+
+logger = logging.getLogger(__name__)
 
 
 class R2PrimarySupabaseFallbackStorage(Storage):
@@ -35,10 +40,25 @@ class R2PrimarySupabaseFallbackStorage(Storage):
             )
 
     def _open(self, name, mode="rb"):
-        if self.primary.exists(name):
-            return self.primary.open(name, mode)
-        if self.fallback and self.fallback.exists(name):
-            return self.fallback.open(name, mode)
+        primary_error = None
+        try:
+            if self.primary.exists(name):
+                return self.primary.open(name, mode)
+        except Exception as exc:
+            primary_error = exc
+            logger.warning("Primary media read failed; trying legacy storage for key=%s", name)
+
+        if self.fallback:
+            try:
+                if self.fallback.exists(name):
+                    return self.fallback.open(name, mode)
+            except Exception:
+                if primary_error:
+                    raise primary_error
+                raise
+
+        if primary_error:
+            raise primary_error
         raise FileNotFoundError(name)
 
     def _save(self, name, content):
