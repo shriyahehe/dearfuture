@@ -1167,6 +1167,7 @@ class LandingPerformanceRegressionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "three@0.134.0/build/three.min.js")
         self.assertNotContains(response, "vanta@0.5.24/dist/vanta.fog.min.js")
+        self.assertContains(response, 'id="vanta-scene" aria-hidden="true"', html=False)
 
 
 class FinalReleaseRegressionTests(TestCase):
