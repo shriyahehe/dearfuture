@@ -8,6 +8,7 @@ import logging
 from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.utils import timezone
+from anymail.exceptions import AnymailError
 from PIL import Image, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
@@ -44,9 +45,7 @@ class EmailVerificationAuthenticationForm(AuthenticationForm):
         if username:
             user = User.objects.filter(username__iexact=username).order_by("pk").first()
             if user:
-                data = self.data.copy()
-                data[self.add_prefix("username")] = user.get_username()
-                self.data = data
+                self.cleaned_data["username"] = user.get_username()
 
         failure = None
         try:
@@ -78,10 +77,7 @@ class SafePasswordResetForm(PasswordResetForm):
                 subject_template_name, email_template_name, context, from_email,
                 to_email, html_email_template_name,
             )
-        except Exception as exc:
-            from anymail.exceptions import AnymailError
-            if not isinstance(exc, AnymailError):
-                raise
+        except AnymailError:
             user = context.get("user")
             logger.exception(
                 "Password reset email delivery failed for user_id=%s",
