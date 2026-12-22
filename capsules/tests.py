@@ -317,6 +317,35 @@ class CapsuleNotificationTests(TestCase):
         self.assertGreater(item.next_attempt_at, timezone.now())
         send_mail_mock.assert_called_once()
 
+    @patch("capsules.management.commands.send_capsule_notifications.send_mail")
+    def test_provider_api_failure_records_safe_status_and_logs_diagnostics(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        class ProviderAPIError(Exception):
+            esp_name = "Brevo"
+            status_code = 403
+
+        send_mail_mock.side_effect = ProviderAPIError("sensitive provider response body")
+
+        capsule = Capsule.objects.create(
+            owner=self.user, title="Provider diagnostic", status=Capsule.Status.SEALED,
+            opens_at=timezone.now() - timedelta(minutes=1),
+        )
+
+        with self.assertLogs(
+            "capsules.management.commands.send_capsule_notifications",
+            level="WARNING",
+        ) as captured:
+            with self.assertRaises(CommandError):
+                call_command("send_capsule_notifications")
+
+        item = CapsuleNotification.objects.get(capsule=capsule)
+        self.assertEqual(item.status, CapsuleNotification.Status.PENDING)
+        self.assertEqual(item.last_error, "ProviderAPIError: Brevo: HTTP 403")
+        self.assertIn("provider=Brevo", captured.output[0])
+        self.assertIn("provider_status=403", captured.output[0])
+        self.assertNotIn("sensitive provider response body", captured.output[0])
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_failed_notification_remains_eligible_for_a_later_retry(self):
         capsule = Capsule.objects.create(
