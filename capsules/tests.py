@@ -667,6 +667,7 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertTrue(response["Content-Disposition"].startswith("inline;"))
 
     @patch("django.db.models.fields.files.FieldFile.open", side_effect=OSError("provider unavailable"))
     def test_storage_outage_returns_503_instead_of_server_error(self, open_mock):
@@ -733,6 +734,20 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertRedirects(response, reverse("dashboard"))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+    @override_settings(USE_REMOTE_STORAGE=True)
+    @patch("django.db.models.fields.files.FieldFile.open", return_value=__import__("io").BytesIO(b"<svg></svg>"))
+    def test_active_content_type_is_downloaded_as_attachment(self, open_mock):
+        memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            file="private/active.svg",
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
+        self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
 
 
 class PendingMediaDeletionCommandTests(TestCase):
