@@ -1,4 +1,5 @@
 from datetime import timedelta
+import logging
 
 from django.conf import settings
 from django.core.mail import send_mail
@@ -9,6 +10,8 @@ from django.utils import timezone
 
 from capsules.models import Capsule, CapsuleNotification
 
+
+logger = logging.getLogger(__name__)
 
 LOCK_TIMEOUT = timedelta(minutes=15)
 MAX_RETRY_DELAY = timedelta(hours=24)
@@ -103,11 +106,33 @@ class Command(BaseCommand):
             send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [capsule.owner.email], fail_silently=False)
         except Exception as exc:
             now = timezone.now()
+            error_type = exc.__class__.__name__
+            provider = getattr(exc, "esp_name", None)
+            provider = "".join(char for char in str(provider or "") if char.isalnum() or char in "._-")[:40]
+            status_code = getattr(exc, "status_code", None)
+            try:
+                status_code = int(status_code) if status_code is not None else None
+            except (TypeError, ValueError):
+                status_code = None
+
+            details = [error_type]
+            if provider:
+                details.append(provider)
+            if status_code is not None:
+                details.append(f"HTTP {status_code}")
+            safe_error = ": ".join(details)[:255]
+
+            logger.warning(
+                "Capsule notification delivery failed: error_type=%s provider=%s provider_status=%s",
+                error_type,
+                provider or "unknown",
+                status_code if status_code is not None else "unknown",
+            )
             CapsuleNotification.objects.filter(pk=notification_id).update(
                 status=CapsuleNotification.Status.PENDING,
                 locked_at=None,
                 next_attempt_at=now + retry_delay(attempts),
-                last_error=exc.__class__.__name__[:255],
+                last_error=safe_error,
                 updated_at=now,
             )
             return False
