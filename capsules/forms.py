@@ -3,10 +3,14 @@ import warnings
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+import logging
+
+from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
+
+logger = logging.getLogger(__name__)
 from .models import Capsule, Memory
 
 PHOTO_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -36,6 +40,14 @@ class SignUpForm(UserCreationForm):
 
 class EmailVerificationAuthenticationForm(AuthenticationForm):
     def clean(self):
+        username = self.data.get(self.add_prefix("username"), "").strip()
+        if username:
+            user = User.objects.filter(username__iexact=username).order_by("pk").first()
+            if user:
+                data = self.data.copy()
+                data[self.add_prefix("username")] = user.get_username()
+                self.data = data
+
         failure = None
         try:
             cleaned_data = super().clean()
@@ -54,6 +66,28 @@ class EmailVerificationAuthenticationForm(AuthenticationForm):
             if failure:
                 raise failure
         return cleaned_data
+
+
+class SafePasswordResetForm(PasswordResetForm):
+    def send_mail(
+        self, subject_template_name, email_template_name, context, from_email,
+        to_email, html_email_template_name=None,
+    ):
+        try:
+            return super().send_mail(
+                subject_template_name, email_template_name, context, from_email,
+                to_email, html_email_template_name,
+            )
+        except Exception as exc:
+            from anymail.exceptions import AnymailError
+            if not isinstance(exc, AnymailError):
+                raise
+            user = context.get("user")
+            logger.exception(
+                "Password reset email delivery failed for user_id=%s",
+                getattr(user, "pk", None),
+            )
+
 
 class ProfileForm(forms.ModelForm):
     email = forms.EmailField(disabled=True, help_text="Verified email address.")
