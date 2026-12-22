@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
-from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm, EmailVerificationAuthenticationForm
+from .forms import SignUpForm, CapsuleForm, MemoryForm, ProfileForm, EmailVerificationAuthenticationForm, SafePasswordResetForm
 from .media_cleanup import schedule_media_deletion
 from .models import Capsule, Memory, UploadPolicy
 from .rate_limits import is_rate_limited
@@ -48,7 +48,7 @@ def password_reset_view(request, *args, **kwargs):
         email_limited = is_rate_limited("password-reset-email", request.POST.get("email", ""), limit=5, window_seconds=3600)
         if ip_limited or email_limited:
             return HttpResponse("Too many password reset requests. Try again later.", status=429)
-    return PasswordResetView.as_view()(request, *args, **kwargs)
+    return PasswordResetView.as_view(form_class=SafePasswordResetForm)(request, *args, **kwargs)
 
 def home(request):
     return redirect("dashboard") if request.user.is_authenticated else render(request, "home.html")
@@ -152,17 +152,18 @@ def account_delete(request):
     if not request.user.check_password(password):
         messages.error(request, "Password incorrect. Your account was not deleted.")
         return render(request, "capsules/account_delete.html", status=400)
-    user = request.user
-    file_names = list(
-        Memory.objects.filter(capsule__owner=user)
-        .exclude(file="")
-        .values_list("file", flat=True)
-    )
+    user_id = request.user.pk
     with transaction.atomic():
+        user = User.objects.select_for_update().get(pk=user_id)
+        file_names = list(
+            Memory.objects.filter(capsule__owner=user)
+            .exclude(file="")
+            .values_list("file", flat=True)
+        )
         for file_name in file_names:
             schedule_media_deletion(file_name)
-        logout(request)
         user.delete()
+    logout(request)
     return render(request, "registration/account_deleted.html")
 
 def owned(request, pk):
@@ -376,12 +377,18 @@ def memory_file(request, pk):
     except Exception:
         logger.exception("Unexpected storage read failure for memory_id=%s", memory.pk)
         return HttpResponse("Media storage is temporarily unavailable.", status=503)
+    content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    inline_types = {
+        "image/jpeg", "image/png", "image/webp",
+        "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg",
+        "video/mp4", "video/quicktime", "video/webm",
+    }
     response = FileResponse(
         file_handle,
-        content_type=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        content_type=content_type,
+        as_attachment=content_type not in inline_types,
         filename=filename,
     )
-    response["Content-Disposition"] = f'inline; filename="{filename}"'
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response

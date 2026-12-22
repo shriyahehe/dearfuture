@@ -136,12 +136,52 @@ class PasswordResetTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Reset password")
 
+    @patch("capsules.forms.PasswordResetForm.send_mail", side_effect=AnymailError("provider unavailable"))
+    def test_password_reset_provider_failure_keeps_generic_success_response(self, send_mail_mock):
+        with self.assertLogs("capsules.forms", level="ERROR") as captured:
+            response = self.client.post(
+                reverse("password_reset"),
+                {"email": self.user.email},
+            )
+        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertIn(f"user_id={self.user.pk}", captured.output[0])
+        self.assertNotIn(self.user.email, captured.output[0])
+        send_mail_mock.assert_called_once()
+
     def test_password_reset_email_is_sent(self):
         with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
             response = self.client.post(reverse("password_reset"), {"email": self.user.email})
             self.assertRedirects(response, reverse("password_reset_done"))
             self.assertEqual(len(mail.outbox), 1)
             self.assertIn("/accounts/reset/", mail.outbox[0].body)
+
+
+class CaseInsensitiveLoginTests(TestCase):
+    def test_login_accepts_username_with_different_case(self):
+        user = User.objects.create_user(
+            username="MixedCaseUser",
+            password="Strong-pass-123",
+            is_active=True,
+        )
+        response = self.client.post(
+            reverse("login"),
+            {"username": "mixedcaseuser", "password": "Strong-pass-123"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), user.pk)
+
+    def test_unverified_case_insensitive_login_keeps_verification_guidance(self):
+        User.objects.create_user(
+            username="PendingCaseUser",
+            password="Strong-pass-123",
+            is_active=False,
+        )
+        response = self.client.post(
+            reverse("login"),
+            {"username": "pendingcaseuser", "password": "Strong-pass-123"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "has not been verified yet")
 
 
 class EmailVerificationTests(TestCase):
@@ -627,6 +667,7 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"private-image-bytes")
         self.assertEqual(response["Cache-Control"], "private, no-store")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertTrue(response["Content-Disposition"].startswith("inline;"))
 
     @patch("django.db.models.fields.files.FieldFile.open", side_effect=OSError("provider unavailable"))
     def test_storage_outage_returns_503_instead_of_server_error(self, open_mock):
@@ -693,6 +734,20 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertRedirects(response, reverse("dashboard"))
         self.assertFalse(self.storage.exists(stored_name))
         self.assertFalse(Capsule.objects.filter(pk=self.capsule.pk).exists())
+
+    @override_settings(USE_REMOTE_STORAGE=True)
+    @patch("django.db.models.fields.files.FieldFile.open", return_value=__import__("io").BytesIO(b"<svg></svg>"))
+    def test_active_content_type_is_downloaded_as_attachment(self, open_mock):
+        memory = Memory.objects.create(
+            capsule=self.capsule,
+            kind=Memory.Kind.PHOTO,
+            file="private/active.svg",
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("memory_file", args=[memory.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/svg+xml")
+        self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
 
 
 class PendingMediaDeletionCommandTests(TestCase):
@@ -1575,6 +1630,39 @@ class MediaDeletionClaimTests(TestCase):
         self.assertIsNone(item.locked_at)
         self.assertEqual(item.attempts, 1)
         self.assertEqual(item.last_error, "OSError")
+
+
+class AccountDeletionConsistencyTests(TestCase):
+    def test_account_deletion_queues_media_before_cascading_user_records(self):
+        from django.test import override_settings
+
+        user = User.objects.create_user(
+            username="delete-with-media",
+            password="Strong-pass-123",
+        )
+        capsule = Capsule.objects.create(
+            owner=user,
+            title="Delete me",
+            status=Capsule.Status.DRAFT,
+            opens_at=timezone.now() + timedelta(days=2),
+        )
+        Memory.objects.create(
+            capsule=capsule,
+            kind=Memory.Kind.PHOTO,
+            file="private/delete-me/photo.jpg",
+        )
+        self.client.force_login(user)
+
+        with patch("capsules.views.schedule_media_deletion") as schedule:
+            response = self.client.post(
+                reverse("account_delete"),
+                {"password": "Strong-pass-123"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=user.pk).exists())
+        schedule.assert_called_once_with("private/delete-me/photo.jpg")
+        self.assertNotIn("_auth_user_id", self.client.session)
 
 
 class CapsuleLifecycleDeletionRaceTests(TestCase):
