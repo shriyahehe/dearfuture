@@ -1899,8 +1899,6 @@ class CapsuleEndToEndJourneyTests(TestCase):
         self.assertTrue(capsule.is_open)
 
 
-
-
 class BrevoEmailSmokeCommandTests(TestCase):
     @override_settings(
         EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
@@ -1915,7 +1913,9 @@ class BrevoEmailSmokeCommandTests(TestCase):
         call_command("send_email_smoke", "--to", "operator@example.com", stdout=output)
 
         send_mail_mock.assert_called_once()
-        self.assertEqual(send_mail_mock.call_args.kwargs["recipient_list"], ["operator@example.com"])
+        self.assertEqual(
+            send_mail_mock.call_args.kwargs["recipient_list"], ["operator@example.com"]
+        )
         self.assertEqual(send_mail_mock.call_args.kwargs["fail_silently"], False)
         self.assertIn("Brevo accepted one test message", output.getvalue())
         self.assertNotIn("operator@example.com", output.getvalue())
@@ -1972,7 +1972,9 @@ class BrevoEmailSmokeCommandTests(TestCase):
     def test_provider_failure_is_reported_without_leaking_provider_response(self, send_mail_mock):
         from django.core.management.base import CommandError
 
-        with self.assertRaisesRegex(CommandError, "Brevo did not accept.*AnymailError") as caught:
+        with self.assertRaisesRegex(
+            CommandError, "Brevo did not accept.*AnymailError"
+        ) as caught:
             call_command("send_email_smoke", "--to", "operator@example.com")
         self.assertNotIn("sensitive provider response", str(caught.exception))
         send_mail_mock.assert_called_once()
