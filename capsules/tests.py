@@ -88,6 +88,22 @@ class RenderEmailSmokeViewTests(TestCase):
         ANYMAIL={"BREVO_API_KEY": "test-key"},
         DEFAULT_FROM_EMAIL="no-reply@example.com",
     )
+    @patch("capsules.views.is_rate_limited", return_value=True)
+    @patch("capsules.views.send_mail")
+    def test_staff_email_smoke_send_is_rate_limited(self, send_mail_mock, rate_limit_mock):
+        self.client.force_login(self.staff)
+        response = self.client.post(self.url, {"recipient": "operator@example.com"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "limited to two per hour")
+        send_mail_mock.assert_not_called()
+        rate_limit_mock.assert_called_once()
+
+    @override_settings(
+        EMAIL_SMOKE_VIEW_ENABLED=True,
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
     @patch("capsules.views.send_mail", side_effect=AnymailError("sensitive provider response"))
     def test_provider_failure_does_not_expose_provider_response(self, send_mail_mock):
         self.client.force_login(self.staff)
