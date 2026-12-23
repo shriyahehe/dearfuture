@@ -1978,3 +1978,23 @@ class BrevoEmailSmokeCommandTests(TestCase):
             call_command("send_email_smoke", "--to", "operator@example.com")
         self.assertNotIn("sensitive provider response", str(caught.exception))
         send_mail_mock.assert_called_once()
+
+    @override_settings(
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.management.commands.send_email_smoke.send_mail")
+    def test_provider_failure_reports_http_status_without_response_body(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        provider_error = AnymailError("sensitive provider response")
+        provider_error.status_code = 403
+        send_mail_mock.side_effect = provider_error
+
+        with self.assertRaisesRegex(
+            CommandError, "HTTP 403.*IP allowlist"
+        ) as caught:
+            call_command("send_email_smoke", "--to", "operator@example.com")
+        self.assertNotIn("sensitive provider response", str(caught.exception))
+        send_mail_mock.assert_called_once()
