@@ -1803,3 +1803,61 @@ class SecurityHeaderTests(TestCase):
         call_command("prune_rate_limits")
         self.assertFalse(RateLimitBucket.objects.filter(pk=expired.pk).exists())
         self.assertTrue(RateLimitBucket.objects.filter(pk=active.pk).exists())
+
+
+class CapsuleEndToEndJourneyTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="journey-owner",
+            password="Strong-pass-123",
+        )
+        self.client.force_login(self.owner)
+
+    def test_capsule_creation_memory_sealing_and_reveal_journey(self):
+        opens_at = (timezone.localtime(timezone.now()) + timedelta(days=2)).strftime(
+            "%Y-%m-%dT%H:%M"
+        )
+        response = self.client.post(
+            reverse("capsule_create"),
+            {
+                "title": "A note to my future self",
+                "recipient": "Future me",
+                "message": "Read this when the time is right.",
+                "opens_at": opens_at,
+                "timezone_name": "Asia/Kolkata",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        capsule = Capsule.objects.get(owner=self.owner, title="A note to my future self")
+
+        response = self.client.post(
+            reverse("memory_create", args=[capsule.pk]),
+            {
+                "kind": Memory.Kind.LETTER,
+                "title": "A reminder",
+                "body": "Keep going. You made it here.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(capsule.memories.filter(body="Keep going. You made it here.").exists())
+
+        response = self.client.post(reverse("capsule_seal", args=[capsule.pk]))
+        self.assertEqual(response.status_code, 302)
+        capsule.refresh_from_db()
+        self.assertEqual(capsule.status, Capsule.Status.SEALED)
+        self.assertIsNotNone(capsule.sealed_at)
+
+        response = self.client.get(reverse("capsule_detail", args=[capsule.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Keep going. You made it here.")
+
+        Capsule.objects.filter(pk=capsule.pk).update(
+            opens_at=timezone.now() - timedelta(minutes=1)
+        )
+        response = self.client.get(reverse("capsule_detail", args=[capsule.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Keep going. You made it here.")
+        capsule.refresh_from_db()
+        self.assertTrue(capsule.is_open)
+
+
