@@ -1899,3 +1899,80 @@ class CapsuleEndToEndJourneyTests(TestCase):
         self.assertTrue(capsule.is_open)
 
 
+
+
+class BrevoEmailSmokeCommandTests(TestCase):
+    @override_settings(
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.management.commands.send_email_smoke.send_mail", return_value=1)
+    def test_sends_one_explicit_message_and_reports_provider_acceptance(self, send_mail_mock):
+        from io import StringIO
+
+        output = StringIO()
+        call_command("send_email_smoke", "--to", "operator@example.com", stdout=output)
+
+        send_mail_mock.assert_called_once()
+        self.assertEqual(send_mail_mock.call_args.kwargs["recipient_list"], ["operator@example.com"])
+        self.assertEqual(send_mail_mock.call_args.kwargs["fail_silently"], False)
+        self.assertIn("Brevo accepted one test message", output.getvalue())
+        self.assertNotIn("operator@example.com", output.getvalue())
+        self.assertIn("does not prove inbox delivery", output.getvalue())
+
+    @override_settings(
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.management.commands.send_email_smoke.send_mail")
+    def test_rejects_invalid_recipient_without_sending(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        with self.assertRaisesRegex(CommandError, "valid email address"):
+            call_command("send_email_smoke", "--to", "not-an-email")
+        send_mail_mock.assert_not_called()
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.management.commands.send_email_smoke.send_mail")
+    def test_refuses_non_brevo_backend(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        with self.assertRaisesRegex(CommandError, "not Brevo"):
+            call_command("send_email_smoke", "--to", "operator@example.com")
+        send_mail_mock.assert_not_called()
+
+    @override_settings(
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": ""},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.management.commands.send_email_smoke.send_mail")
+    def test_refuses_missing_brevo_key(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        with self.assertRaisesRegex(CommandError, "BREVO_API_KEY"):
+            call_command("send_email_smoke", "--to", "operator@example.com")
+        send_mail_mock.assert_not_called()
+
+    @override_settings(
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch(
+        "capsules.management.commands.send_email_smoke.send_mail",
+        side_effect=AnymailError("sensitive provider response"),
+    )
+    def test_provider_failure_is_reported_without_leaking_provider_response(self, send_mail_mock):
+        from django.core.management.base import CommandError
+
+        with self.assertRaisesRegex(CommandError, "Brevo did not accept.*AnymailError") as caught:
+            call_command("send_email_smoke", "--to", "operator@example.com")
+        self.assertNotIn("sensitive provider response", str(caught.exception))
+        send_mail_mock.assert_called_once()
