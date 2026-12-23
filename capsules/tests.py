@@ -750,6 +750,44 @@ class PrivateMemoryFileAccessTests(TestCase):
         self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
 
 
+    @override_settings(
+        USE_REMOTE_STORAGE=True,
+        R2_ACCOUNT_ID="test-account",
+        R2_ACCESS_KEY_ID="test-access",
+        R2_SECRET_ACCESS_KEY="test-secret",
+        R2_BUCKET_NAME="test-bucket",
+        SUPABASE_S3_ACCESS_KEY_ID="",
+        SUPABASE_S3_SECRET_ACCESS_KEY="",
+    )
+    def test_authenticated_media_route_reads_through_r2_storage_adapter(self):
+        from io import BytesIO
+        from .storage import R2PrimarySupabaseFallbackStorage
+
+        primary = Mock()
+        primary.exists.return_value = True
+        primary.open.return_value = BytesIO(b"r2-backed-private-image")
+        self.memory.file.name = "owner/1/private.png"
+        self.memory.save(update_fields=["file"])
+
+        field = Memory._meta.get_field("file")
+        original_storage = field.storage
+        try:
+            with patch("capsules.storage.S3Storage", return_value=primary):
+                field.storage = R2PrimarySupabaseFallbackStorage()
+            self.client.force_login(self.owner)
+            response = self.client.get(reverse("memory_file", args=[self.memory.pk]))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                b"".join(response.streaming_content),
+                b"r2-backed-private-image",
+            )
+            primary.exists.assert_called_once_with("owner/1/private.png")
+            primary.open.assert_called_once_with("owner/1/private.png", "rb")
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+        finally:
+            field.storage = original_storage
+
+
 class PendingMediaDeletionCommandTests(TestCase):
     @patch("capsules.media_cleanup.default_storage.delete")
     def test_successful_deletion_removes_queue_entry(self, delete_mock):
