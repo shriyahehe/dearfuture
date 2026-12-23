@@ -218,15 +218,25 @@ def capsule_create(request):
 
 @login_required
 def capsule_edit(request, pk):
-    capsule = owned(request, pk)
-    if capsule.status != Capsule.Status.DRAFT:
-        messages.error(request, "Sealed capsules cannot be edited.")
-        return redirect("capsule_detail", pk=pk)
-    form = CapsuleForm(request.POST or None, instance=capsule)
-    if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "Your capsule details have been updated.")
-        return redirect("capsule_detail", pk=pk)
+    if request.method == "POST":
+        with transaction.atomic():
+            capsule = get_object_or_404(
+                Capsule.objects.select_for_update(), pk=pk, owner=request.user
+            )
+            if capsule.status != Capsule.Status.DRAFT:
+                messages.error(request, "Sealed capsules cannot be edited.")
+                return redirect("capsule_detail", pk=pk)
+            form = CapsuleForm(request.POST, instance=capsule)
+            if form.is_valid():
+                form.save()
+                messages.success(request, "Your capsule details have been updated.")
+                return redirect("capsule_detail", pk=pk)
+    else:
+        capsule = owned(request, pk)
+        if capsule.status != Capsule.Status.DRAFT:
+            messages.error(request, "Sealed capsules cannot be edited.")
+            return redirect("capsule_detail", pk=pk)
+        form = CapsuleForm(instance=capsule)
     return render(request, "capsules/capsule_form.html", {"form": form, "capsule": capsule})
 
 @login_required
