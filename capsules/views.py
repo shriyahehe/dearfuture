@@ -6,7 +6,8 @@ from django.conf import settings
 from django.contrib.auth.views import PasswordResetView
 from django.contrib import messages
 from django.contrib.auth import login
-from django.contrib.auth.decorators import login_required, staff_member_required
+from django.contrib.auth.decorators import login_required
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import logout
 from django.contrib.auth.views import LoginView
 from django.db import connection, transaction, DatabaseError
