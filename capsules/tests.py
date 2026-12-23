@@ -1988,10 +1988,9 @@ class BrevoEmailSmokeCommandTests(TestCase):
     def test_provider_failure_reports_http_status_without_response_body(self, send_mail_mock):
         from django.core.management.base import CommandError
 
-        class ProviderError(AnymailError):
-            status_code = 403
-
-        send_mail_mock.side_effect = ProviderError("sensitive provider response")
+        provider_error = AnymailError("sensitive provider response")
+        provider_error.status_code = 403
+        send_mail_mock.side_effect = provider_error
 
         with self.assertRaisesRegex(
             CommandError, "HTTP 403.*IP allowlist"
