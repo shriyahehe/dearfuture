@@ -42,8 +42,16 @@ class Command(BaseCommand):
                 fail_silently=False,
             )
         except Exception as exc:
+            status_code = getattr(exc, "status_code", None)
+            diagnostic = (
+                f"HTTP {status_code}"
+                if isinstance(status_code, int) and 100 <= status_code <= 599
+                else "no HTTP status available"
+            )
             raise CommandError(
-                f"Brevo did not accept the test message ({exc.__class__.__name__})."
+                f"Brevo did not accept the test message "
+                f"({exc.__class__.__name__}; {diagnostic}). "
+                "Check the Brevo API key, account permissions, and IP allowlist."
             ) from None
 
         if sent != 1:
