@@ -56,6 +56,19 @@ R2_BUCKET_NAME = os.getenv("R2_BUCKET_NAME", "")
 USE_R2_STORAGE = all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME])
 USE_SUPABASE_STORAGE = bool(SUPABASE_S3_ACCESS_KEY_ID and SUPABASE_S3_SECRET_ACCESS_KEY)
 USE_REMOTE_STORAGE = USE_R2_STORAGE or USE_SUPABASE_STORAGE
+
+# Render explicitly enables this guard. CI and local environments can run
+# production checks without access to live credentials, while the deployed
+# service must never silently fall back to ephemeral filesystem media storage.
+REQUIRE_REMOTE_MEDIA_STORAGE = (
+    os.getenv("REQUIRE_REMOTE_MEDIA_STORAGE", "False").lower() == "true"
+)
+if REQUIRE_REMOTE_MEDIA_STORAGE and not USE_R2_STORAGE:
+    raise RuntimeError(
+        "Cloudflare R2 must be fully configured when "
+        "REQUIRE_REMOTE_MEDIA_STORAGE=True."
+    )
+
 if USE_R2_STORAGE:
     STORAGES["default"] = {"BACKEND": "capsules.storage.R2PrimarySupabaseFallbackStorage"}
 elif USE_SUPABASE_STORAGE:

@@ -11,6 +11,8 @@ services:
         value: 3.12.11
       - key: DJANGO_DEBUG
         value: "False"
+      - key: REQUIRE_REMOTE_MEDIA_STORAGE
+        value: "True"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_ALLOWED_HOSTS
