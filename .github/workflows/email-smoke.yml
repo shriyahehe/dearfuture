@@ -1,0 +1,38 @@
+
+name: Manual Brevo Email Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      recipient:
+        description: "Email address you control"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  send-test-email:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Send one test email
+        env:
+          DJANGO_DEBUG: "True"
+          DJANGO_EMAIL_BACKEND: "anymail.backends.brevo.EmailBackend"
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          DEFAULT_FROM_EMAIL: ${{ secrets.DEFAULT_FROM_EMAIL }}
+        run: |
+          python manage.py send_email_smoke --to "${{ inputs.recipient }}"
