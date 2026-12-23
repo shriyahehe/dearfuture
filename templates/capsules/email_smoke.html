@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Email delivery check | dear, future.{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <p class="eyebrow">Operations</p>
+  <h1>Send one test email</h1>
+  <p>This sends one message through the configured production email provider. Use an inbox you control.</p>
+  {% if sent %}
+    <div class="flash success" role="status">
+      Brevo accepted one test message. Check the recipient inbox and Brevo event logs to confirm delivery; API acceptance alone does not prove inbox delivery.
+    </div>
+  {% endif %}
+  {% if error %}
+    <div class="flash error" role="alert">{{ error }}</div>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <label for="recipient">Recipient email</label>
+    <input id="recipient" name="recipient" type="email" autocomplete="email" required maxlength="254">
+    <button type="submit">Send one test email</button>
+  </form>
+</section>
+{% endblock %}
