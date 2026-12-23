@@ -23,6 +23,81 @@ class DeploymentHealthCheckTests(TestCase):
         self.assertEqual(response.content, b"ok")
 
 
+class RenderEmailSmokeViewTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username="operator", password="Strong-pass-123", is_staff=True
+        )
+        self.url = reverse("email_smoke")
+
+    @override_settings(EMAIL_SMOKE_VIEW_ENABLED=False)
+    def test_view_is_disabled_by_default_even_for_staff(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 404)
+
+    @override_settings(EMAIL_SMOKE_VIEW_ENABLED=True)
+    def test_non_staff_user_cannot_access_view(self):
+        user = User.objects.create_user(username="regular", password="Strong-pass-123")
+        self.client.force_login(user)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response.url)
+
+    @override_settings(EMAIL_SMOKE_VIEW_ENABLED=True)
+    @patch("capsules.views.send_mail")
+    def test_get_displays_form_without_sending_email(self, send_mail_mock):
+        self.client.force_login(self.staff)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Send one test email")
+        send_mail_mock.assert_not_called()
+
+    @override_settings(
+        EMAIL_SMOKE_VIEW_ENABLED=True,
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.views.send_mail", return_value=1)
+    def test_staff_post_sends_exactly_one_explicit_recipient(self, send_mail_mock):
+        self.client.force_login(self.staff)
+        response = self.client.post(self.url, {"recipient": "operator@example.com"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Brevo accepted one test message")
+        send_mail_mock.assert_called_once()
+        self.assertEqual(send_mail_mock.call_args.kwargs["recipient_list"], ["operator@example.com"])
+
+    @override_settings(
+        EMAIL_SMOKE_VIEW_ENABLED=True,
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.views.send_mail")
+    def test_invalid_recipient_is_rejected_without_sending(self, send_mail_mock):
+        self.client.force_login(self.staff)
+        response = self.client.post(self.url, {"recipient": "not-an-email"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid recipient")
+        send_mail_mock.assert_not_called()
+
+    @override_settings(
+        EMAIL_SMOKE_VIEW_ENABLED=True,
+        EMAIL_BACKEND="anymail.backends.brevo.EmailBackend",
+        ANYMAIL={"BREVO_API_KEY": "test-key"},
+        DEFAULT_FROM_EMAIL="no-reply@example.com",
+    )
+    @patch("capsules.views.send_mail", side_effect=AnymailError("sensitive provider response"))
+    def test_provider_failure_does_not_expose_provider_response(self, send_mail_mock):
+        self.client.force_login(self.staff)
+        response = self.client.post(self.url, {"recipient": "operator@example.com"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "AnymailError")
+        self.assertNotContains(response, "sensitive provider response")
+        send_mail_mock.assert_called_once()
+
+
 class CapsuleAccessTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="owner", password="Strong-pass-123")
