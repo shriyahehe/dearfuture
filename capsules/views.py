@@ -55,6 +55,13 @@ def email_smoke_view(request):
                 context["error"] = "Brevo API credentials are not configured."
             elif not settings.DEFAULT_FROM_EMAIL or settings.DEFAULT_FROM_EMAIL.endswith(".local"):
                 context["error"] = "The production sender address is not configured."
+            elif is_rate_limited(
+                "email-smoke-staff",
+                request.user.pk,
+                limit=2,
+                window_seconds=3600,
+            ):
+                context["error"] = "Email smoke checks are limited to two per hour."
             else:
                 try:
                     sent = send_mail(
