@@ -1,10 +1,17 @@
-"""Read-only production checks for the deployed dear, future."""
+"""Production smoke checks for the deployed dear, future."""
 
 import os
 import sys
+import time
+import uuid
+from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+HTTP_TIMEOUT_SECONDS = 75
+HTTP_MAX_ATTEMPTS = 3
 
 
 def fail(message):
@@ -15,16 +22,26 @@ def fail(message):
 def check_public_endpoints(base_url):
     for path in ("/health/", "/accounts/login/", "/accounts/signup/", "/accounts/password_reset/", "/"):
         url = f"{base_url.rstrip('/')}{path}"
-        try:
-            with urlopen(Request(url, headers={"User-Agent": "dearfuture-production-smoke/1.0"}), timeout=20) as response:
-                body = response.read(4096)
-                if response.status != 200:
-                    fail(f"{path} returned HTTP {response.status}")
-                if path == "/health/" and body.strip() != b"ok":
-                    fail("health endpoint did not return the expected response")
-        except (HTTPError, URLError, TimeoutError) as exc:
-            fail(f"{path} request failed: {exc}")
-        print(f"PASS: public endpoint {path}")
+        request = Request(url, headers={"User-Agent": "dearfuture-production-smoke/1.0"})
+        for attempt in range(1, HTTP_MAX_ATTEMPTS + 1):
+            try:
+                with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+                    body = response.read(4096)
+                    if response.status != 200:
+                        fail(f"{path} returned HTTP {response.status}")
+                    if path == "/health/" and body.strip() != b"ok":
+                        fail("health endpoint did not return the expected response")
+                print(f"PASS: public endpoint {path}")
+                break
+            except HTTPError as exc:
+                if exc.code not in (502, 503, 504) or attempt == HTTP_MAX_ATTEMPTS:
+                    fail(f"{path} returned HTTP {exc.code}")
+                print(f"RETRY: {path} returned HTTP {exc.code} (attempt {attempt}/{HTTP_MAX_ATTEMPTS})")
+            except (URLError, TimeoutError, OSError) as exc:
+                if attempt == HTTP_MAX_ATTEMPTS:
+                    fail(f"{path} request failed after {attempt} attempts: {exc}")
+                print(f"RETRY: {path} request failed (attempt {attempt}/{HTTP_MAX_ATTEMPTS}): {exc}")
+            time.sleep(10 * attempt)
 
 
 def check_django():
@@ -50,6 +67,8 @@ def check_django():
         fail("BREVO_API_KEY is missing")
     if not settings.DEFAULT_FROM_EMAIL or settings.DEFAULT_FROM_EMAIL.endswith(".local"):
         fail("DEFAULT_FROM_EMAIL is missing or still using the local default")
+    if not settings.USE_R2_STORAGE:
+        fail("Cloudflare R2 is not configured as the primary production media storage")
 
     connection.ensure_connection()
     executor = MigrationExecutor(connection)
@@ -59,23 +78,42 @@ def check_django():
     print("PASS: database connection and migration state")
     print("PASS: Django production and email configuration")
 
+    from django.core.files.base import ContentFile
     from django.core.files.storage import storages
 
     storage = storages["default"]
-    providers = []
-    if hasattr(storage, "primary"):
-        providers.append(("Cloudflare R2", storage.primary))
-        if storage.fallback is not None:
-            providers.append(("Supabase fallback", storage.fallback))
-    else:
-        providers.append(("Configured media storage", storage))
+    primary = getattr(storage, "primary", None)
+    if primary is None:
+        fail("configured default storage does not expose the expected R2 primary backend")
 
-    for label, provider in providers:
-        try:
-            provider.connection.meta.client.head_bucket(Bucket=provider.bucket_name)
-        except Exception as exc:
-            fail(f"{label} bucket access failed: {exc.__class__.__name__}")
-        print(f"PASS: {label} bucket access")
+    try:
+        primary.connection.meta.client.head_bucket(Bucket=primary.bucket_name)
+    except Exception as exc:
+        fail(f"Cloudflare R2 bucket access failed: {exc.__class__.__name__}")
+    print("PASS: Cloudflare R2 bucket access")
+
+    # Use a unique temporary key and always attempt cleanup. This verifies
+    # real object permissions without touching capsule/user objects.
+    key = f".production-smoke/{uuid.uuid4().hex}.txt"
+    payload = b"dearfuture-r2-production-smoke-v1"
+    saved_name = None
+    try:
+        saved_name = primary.save(key, ContentFile(payload))
+        with primary.open(saved_name, "rb") as uploaded:
+            if uploaded.read() != payload:
+                fail("Cloudflare R2 read-back did not match the uploaded payload")
+        print("PASS: Cloudflare R2 temporary upload and read-back")
+    except SystemExit:
+        raise
+    except Exception as exc:
+        fail(f"Cloudflare R2 upload/read verification failed: {exc.__class__.__name__}")
+    finally:
+        if saved_name:
+            try:
+                primary.delete(saved_name)
+                print("PASS: Cloudflare R2 temporary object cleanup")
+            except Exception as exc:
+                fail(f"Cloudflare R2 temporary object cleanup failed: {exc.__class__.__name__}")
 
 
 if __name__ == "__main__":
