@@ -131,6 +131,48 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (!reduceMotion && finePointer) {
+    const trail = [];
+    const trailSize = 7;
+    let pointerX = -100;
+    let pointerY = -100;
+    let framePending = false;
+
+    for (let index = 0; index < trailSize; index += 1) {
+      const dot = document.createElement('span');
+      dot.className = 'cursor-trail-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.style.setProperty('--trail-index', String(index));
+      document.body.appendChild(dot);
+      trail.push(dot);
+    }
+
+    const moveTrail = event => {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      if (framePending) return;
+      framePending = true;
+      window.requestAnimationFrame(() => {
+        trail.forEach((dot, index) => {
+          const progress = (index + 1) / trailSize;
+          dot.style.transform = 'translate3d('
+            + (pointerX - 3 - progress * 8) + 'px, '
+            + (pointerY - 3 - progress * 8) + 'px, 0) scale('
+            + (1 - progress * 0.58) + ')';
+        });
+        framePending = false;
+      });
+    };
+
+    document.addEventListener('pointermove', moveTrail, { passive: true });
+    document.addEventListener('pointerleave', () => {
+      trail.forEach(dot => dot.classList.add('is-hidden'));
+    });
+    document.addEventListener('pointerenter', () => {
+      trail.forEach(dot => dot.classList.remove('is-hidden'));
+    });
+  }
+
   const cards = document.querySelectorAll('.card');
 
   if (!reduceMotion && finePointer) {
