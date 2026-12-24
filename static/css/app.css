@@ -232,3 +232,24 @@ a:focus-visible,button:focus-visible,summary:focus-visible,.panel input:focus-vi
 .local-schedule-time{margin:8px 0 0;color:var(--muted);font-size:12px}
 @media(max-width:900px){.topbar .desktop-nav{display:none!important}}
 @media(max-width:650px){.landing{left:50%;width:100vw;max-width:100vw;margin-left:-50vw}}
+
+
+/* Subtle pointer trail; omitted for touch and reduced-motion users. */
+.cursor-trail-dot{
+  position:fixed;
+  top:0;
+  left:0;
+  z-index:100;
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:#e98b83;
+  opacity:.72;
+  pointer-events:none;
+  transform:translate3d(-100px,-100px,0);
+  transition:opacity .18s ease;
+  will-change:transform;
+}
+.cursor-trail-dot:nth-of-type(2n){opacity:.58}
+.cursor-trail-dot.is-hidden{opacity:0}
+@media(prefers-reduced-motion:reduce){.cursor-trail-dot{display:none}}
