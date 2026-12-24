@@ -131,6 +131,52 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (!reduceMotion && finePointer) {
+    const trail = [];
+    const trailSize = 7;
+    let pointerX = -100;
+    let pointerY = -100;
+    let animationFrame = 0;
+    const positions = Array.from({ length: trailSize }, () => ({ x: -100, y: -100 }));
+
+    for (let index = 0; index < trailSize; index += 1) {
+      const dot = document.createElement('span');
+      dot.className = 'cursor-trail-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(dot);
+      trail.push(dot);
+    }
+
+    const animateTrail = () => {
+      let moving = false;
+      positions.forEach((position, index) => {
+        const target = index === 0 ? { x: pointerX, y: pointerY } : positions[index - 1];
+        const easing = index === 0 ? 0.38 : 0.32;
+        position.x += (target.x - position.x) * easing;
+        position.y += (target.y - position.y) * easing;
+        const progress = index / trailSize;
+        trail[index].style.transform = 'translate3d('
+          + (position.x - 3) + 'px, ' + (position.y - 3) + 'px, 0) scale('
+          + (1 - progress * 0.62) + ')';
+        if (Math.abs(target.x - position.x) > 0.4 || Math.abs(target.y - position.y) > 0.4) {
+          moving = true;
+        }
+      });
+      if (moving) animationFrame = window.requestAnimationFrame(animateTrail);
+      else animationFrame = 0;
+    };
+
+    document.addEventListener('pointermove', event => {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      trail.forEach(dot => dot.classList.remove('is-hidden'));
+      if (!animationFrame) animationFrame = window.requestAnimationFrame(animateTrail);
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => {
+      trail.forEach(dot => dot.classList.add('is-hidden'));
+    });
+  }
+
   const cards = document.querySelectorAll('.card');
 
   if (!reduceMotion && finePointer) {
