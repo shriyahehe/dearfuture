@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 urlpatterns = [
+    path("ops/email-smoke/", views.email_smoke_view, name="email_smoke"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("archive/", views.archive, name="archive"),
     path("universe/", views.memory_universe, name="universe"),

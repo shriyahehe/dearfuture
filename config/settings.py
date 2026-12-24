@@ -119,3 +119,6 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     USE_X_FORWARDED_HOST = False
     SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+# Temporary, staff-only production email verification page. Disabled by default.
+EMAIL_SMOKE_VIEW_ENABLED = os.getenv("EMAIL_SMOKE_VIEW_ENABLED", "False").lower() == "true"

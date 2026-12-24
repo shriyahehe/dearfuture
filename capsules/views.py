@@ -7,6 +7,7 @@ from django.contrib.auth.views import PasswordResetView
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import logout
 from django.contrib.auth.views import LoginView
 from django.db import connection, transaction, DatabaseError
@@ -14,7 +15,10 @@ from django.db.models import Q, Sum
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
+from django.core.exceptions import ValidationError
+from django.core.validators import EmailValidator
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed
+from django.views.decorators.http import require_http_methods
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -29,6 +33,73 @@ from .rate_limits import is_rate_limited
 logger = logging.getLogger(__name__)
 
 _login_view = LoginView.as_view(authentication_form=EmailVerificationAuthenticationForm)
+
+
+
+@staff_member_required(login_url="/admin/login/")
+@require_http_methods(["GET", "POST"])
+def email_smoke_view(request):
+    if not settings.EMAIL_SMOKE_VIEW_ENABLED:
+        raise Http404
+
+    context = {"sent": False, "error": ""}
+    if request.method == "POST":
+        recipient = request.POST.get("recipient", "").strip()
+        try:
+            EmailValidator()(recipient)
+        except ValidationError:
+            context["error"] = "Enter a valid recipient email address."
+        else:
+            if "anymail.backends.brevo.EmailBackend" not in settings.EMAIL_BACKEND:
+                context["error"] = "The configured email backend is not Brevo."
+            elif not settings.ANYMAIL.get("BREVO_API_KEY"):
+                context["error"] = "Brevo API credentials are not configured."
+            elif not settings.DEFAULT_FROM_EMAIL or settings.DEFAULT_FROM_EMAIL.endswith(".local"):
+                context["error"] = "The production sender address is not configured."
+            elif is_rate_limited(
+                "email-smoke-staff",
+                request.user.pk,
+                limit=2,
+                window_seconds=3600,
+            ):
+                context["error"] = "Email smoke checks are limited to two per hour."
+            else:
+                try:
+                    sent = send_mail(
+                        subject="Dear Future email delivery check",
+                        message=(
+                            "This is a one-time delivery check initiated by an operator. "
+                            f"Requested at {timezone.now().isoformat()}."
+                        ),
+                        from_email=settings.DEFAULT_FROM_EMAIL,
+                        recipient_list=[recipient],
+                        fail_silently=False,
+                    )
+                except Exception as exc:
+                    status_code = getattr(exc, "status_code", None)
+                    diagnostic = (
+                        f"HTTP {status_code}"
+                        if isinstance(status_code, int) and 100 <= status_code <= 599
+                        else "no HTTP status available"
+                    )
+                    logger.warning(
+                        "Brevo email smoke check failed: error_type=%s diagnostic=%s",
+                        exc.__class__.__name__,
+                        diagnostic,
+                    )
+                    context["error"] = (
+                        f"Brevo did not accept the test message "
+                        f"({exc.__class__.__name__}; {diagnostic})."
+                    )
+                else:
+                    if sent == 1:
+                        context["sent"] = True
+                    else:
+                        context["error"] = "The email backend did not report one accepted message."
+
+    response = render(request, "capsules/email_smoke.html", context)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def login_view(request, *args, **kwargs):
