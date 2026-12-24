@@ -1,5 +1,8 @@
+from django.conf import settings
 from django.contrib.auth.hashers import PBKDF2PasswordHasher, identify_hasher
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
+from django.contrib.auth.password_validation import validate_password
 from django.test import TestCase
 from django.urls import reverse
 
@@ -35,3 +38,15 @@ class PasswordHashingSecurityTests(TestCase):
         user.refresh_from_db()
         self.assertEqual(identify_hasher(user.password).algorithm, "argon2")
         self.assertTrue(user.check_password(password))
+
+    def test_new_passwords_must_be_at_least_twelve_characters(self):
+        user = User(username="short-password-user")
+
+        with self.assertRaises(ValidationError):
+            validate_password("Short-123", user)
+
+    def test_session_and_csrf_cookies_use_lax_same_site_policy(self):
+        self.assertEqual(settings.SESSION_COOKIE_SAMESITE, "Lax")
+        self.assertEqual(settings.CSRF_COOKIE_SAMESITE, "Lax")
+        self.assertTrue(settings.SESSION_COOKIE_HTTPONLY)
+        self.assertTrue(settings.CSRF_COOKIE_HTTPONLY)
